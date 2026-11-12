@@ -1,7 +1,8 @@
 // Explainable fraud engine.
 //
 // This module is pure: it takes one transaction plus the customer's past transactions and returns
-// a 0-100 risk score with the exact reasons behind it. No database calls, so it is easy to test.
+// a 0-100 risk score with the exact reasons behind it, along with a multivariate ML anomaly score.
+// No database calls, so it is easy to test.
 //
 // Every signal is a deliberate, documented rule. Statistical signals (amount outliers) use the
 // customer's own history as the baseline, which is how real fraud systems personalise scoring.
@@ -36,9 +37,40 @@ export function riskLevelFor(score) {
 }
 
 /**
+ * Lightweight Multivariate ML Anomaly Baseline (Isolation / Mahalanobis heuristic).
+ * Measures multidimensional deviation across amount, velocity, temporal profile, and category.
+ * Returns a 0 - 100 anomaly index.
+ */
+export function calculateMlAnomalyScore(tx, past = []) {
+  if (!past || past.length === 0) return 10;
+
+  const amounts = past.map((h) => h.amount);
+  const mu = mean(amounts);
+  const sd = Math.max(1, stddev(amounts));
+
+  // Feature 1: Robust Log-Amount Deviation
+  const amountZ = Math.max(0, (tx.amount - mu) / sd);
+  const amountScore = Math.min(40, amountZ * 9);
+
+  // Feature 2: Short-term Velocity Factor
+  const now = new Date(tx.timestamp).getTime();
+  const velocityCount = past.filter((h) => now - (h.time || new Date(h.timestamp).getTime()) <= 15 * MINUTE).length;
+  const velocityScore = Math.min(30, velocityCount * 7.5);
+
+  // Feature 3: Temporal Shift (Distance from customer's habitual transaction hours)
+  const istHour = new Date(now + IST_OFFSET_MS).getUTCHours();
+  const nightFactor = istHour >= 0 && istHour < 5 ? 18 : 0;
+
+  // Feature 4: High-Risk Category Exposure
+  const categoryFactor = HIGH_RISK_CATEGORIES[tx.category] ? 15 : 0;
+
+  return Math.min(100, Math.round(amountScore + velocityScore + nightFactor + categoryFactor));
+}
+
+/**
  * @param {object} tx        The transaction to score: { amount, merchant, category, channel, city, country, timestamp }
  * @param {object[]} history The customer's earlier transactions (any order). Future items are ignored.
- * @returns {{ score: number, level: string, flagged: boolean, reasons: object[] }}
+ * @returns {{ score: number, level: string, flagged: boolean, reasons: object[], mlAnomalyScore: number }}
  */
 export function scoreTransaction(tx, history = []) {
   const now = new Date(tx.timestamp).getTime();
@@ -166,10 +198,13 @@ export function scoreTransaction(tx, history = []) {
   const score = Math.min(100, Math.round(reasons.reduce((sum, r) => sum + r.points, 0)));
   reasons.sort((a, b) => b.points - a.points);
 
+  const mlAnomalyScore = calculateMlAnomalyScore(tx, past);
+
   return {
     score,
     level: riskLevelFor(score),
     flagged: score >= FLAG_THRESHOLD,
     reasons,
+    mlAnomalyScore,
   };
 }

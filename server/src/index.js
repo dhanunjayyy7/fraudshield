@@ -8,7 +8,7 @@ import transactionRoutes from './routes/transactions.js';
 import analyticsRoutes from './routes/analytics.js';
 import customerRoutes from './routes/customers.js';
 import seedRoutes from './routes/seed.js';
-import { aiEnabled } from './services/aiExplainer.js';
+import { getAiConfig, aiEnabled } from './services/aiExplainer.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 
 const app = express();
@@ -18,7 +18,14 @@ app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173' }));
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', aiEnabled: aiEnabled(), db: dbMode });
+  const ai = getAiConfig();
+  res.json({
+    status: 'ok',
+    aiEnabled: ai.enabled,
+    provider: ai.provider,
+    model: ai.model,
+    db: dbMode,
+  });
 });
 
 app.use('/api/customers', customerRoutes);
@@ -40,16 +47,17 @@ connectDB()
       const existing = await Transaction.estimatedDocumentCount();
       if (existing === 0) {
         const result = await seedDatabase({ reset: false });
-        console.log(`Seeded demo data into the in-memory database: ${result.inserted} transactions.`);
+        console.log(`[SEED] Auto-populated in-memory demo database: ${result.inserted} transactions (${result.flagged} flagged).`);
       }
     }
 
     app.listen(port, () => {
-      console.log(
-        `FraudShield API on http://localhost:${port} ` +
-          `(database: ${mode === 'memory' ? 'in-memory demo' : 'external'}, ` +
-          `AI explanations: ${aiEnabled() ? 'on' : 'rules only'})`,
-      );
+      const ai = getAiConfig();
+      console.log('----------------------------------------------------------------');
+      console.log(`🛡️  FraudShield API running on http://localhost:${port}`);
+      console.log(`💾  Database Mode: ${mode === 'memory' ? 'In-Memory Demo (ephemeral)' : 'External MongoDB'}`);
+      console.log(`🤖  AI Intelligence: ${ai.enabled ? `${ai.provider.toUpperCase()} [${ai.model}]` : 'Deterministic Rules Only'}`);
+      console.log('----------------------------------------------------------------');
     });
   })
   .catch((err) => {

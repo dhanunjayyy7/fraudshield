@@ -26,6 +26,7 @@ const transactionSchema = new mongoose.Schema(
     // Written by the fraud engine when the transaction is stored.
     riskScore: { type: Number, default: 0, min: 0, max: 100 },
     riskLevel: { type: String, enum: RISK_LEVELS, default: 'low' },
+    mlAnomalyScore: { type: Number, default: 0, min: 0, max: 100 },
     reasons: { type: [reasonSchema], default: [] },
     status: { type: String, enum: STATUSES, default: 'cleared' },
 

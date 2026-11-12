@@ -2,28 +2,27 @@ import mongoose from 'mongoose';
 
 let memoryServer = null;
 
-// Connects to MongoDB. Order of preference:
-//   1. USE_MEMORY_DB=true           -> always use an in-memory MongoDB (no install needed).
-//   2. A reachable MONGODB_URI      -> use that real database.
-//   3. URI unreachable + fallback   -> spin up an in-memory MongoDB so the app still runs.
-// The in-memory database lives only while the server is running; its data resets on restart.
+// Connects to MongoDB.
+// 1. USE_MEMORY_DB=true -> immediately starts in-memory MongoDB.
+// 2. Reachable MONGODB_URI -> connects to real database.
+// 3. Fallback -> starts in-memory MongoDB so app runs with zero setup.
 export async function connectDB() {
   mongoose.set('strictQuery', true);
   const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/fraudshield';
   const allowMemoryFallback = process.env.ALLOW_MEMORY_DB !== 'false';
 
   if (process.env.USE_MEMORY_DB === 'true') {
-    return startMemoryServer('USE_MEMORY_DB is set');
+    return startMemoryServer('USE_MEMORY_DB environment flag enabled');
   }
 
   try {
-    await mongoose.connect(uri, { serverSelectionTimeoutMS: 3000 });
-    console.log(`MongoDB connected: ${mongoose.connection.host}/${mongoose.connection.name}`);
-    return { mode: 'external' };
+    await mongoose.connect(uri, { serverSelectionTimeoutMS: 2500 });
+    console.log(`[DATABASE] Connected to external MongoDB at ${mongoose.connection.host}:${mongoose.connection.port}/${mongoose.connection.name}`);
+    return { mode: 'external', uri };
   } catch (err) {
     if (!allowMemoryFallback) throw err;
-    console.warn(`Could not reach MongoDB at ${uri} (${err.message}).`);
-    return startMemoryServer('no reachable MongoDB');
+    console.warn(`[DATABASE] External MongoDB at ${uri} unreachable (${err.message}).`);
+    return startMemoryServer('external connection failed, using demo fallback');
   }
 }
 
@@ -33,14 +32,41 @@ async function startMemoryServer(reason) {
     ({ MongoMemoryServer } = await import('mongodb-memory-server'));
   } catch {
     throw new Error(
-      'No MongoDB is reachable and the in-memory fallback is not installed. ' +
-        'Either start MongoDB / set MONGODB_URI, or run "npm install" in the server folder.',
+      'No external MongoDB is reachable and mongodb-memory-server package is not installed. ' +
+        'Please run "npm install" in the /server directory, or start a local MongoDB service.',
     );
   }
-  console.log(`Starting an in-memory MongoDB (${reason}). Data resets when the server stops.`);
-  memoryServer = await MongoMemoryServer.create();
-  await mongoose.connect(memoryServer.getUri('fraudshield'));
-  return { mode: 'memory' };
+
+  console.log(`[DATABASE] Starting in-memory MongoDB (${reason})...`);
+
+  // Protect against hanging indefinitely if binary download is blocked
+  const memoryServerPromise = MongoMemoryServer.create({
+    instance: { dbName: 'fraudshield' },
+  });
+
+  const timeoutPromise = new Promise((_, reject) =>
+    setTimeout(
+      () =>
+        reject(
+          new Error(
+            'In-memory MongoDB startup timed out after 25s. ' +
+              'If this is your first run, pre-cache the binary using "npm run cache-mongo", ' +
+              'or start a local MongoDB on mongodb://127.0.0.1:27017.',
+          ),
+        ),
+      25_000,
+    ),
+  );
+
+  try {
+    memoryServer = await Promise.race([memoryServerPromise, timeoutPromise]);
+    const memUri = memoryServer.getUri('fraudshield');
+    await mongoose.connect(memUri);
+    console.log(`[DATABASE] In-memory MongoDB online: ${memUri} (Demo mode: data is ephemeral and resets on server restart).`);
+    return { mode: 'memory', uri: memUri };
+  } catch (err) {
+    throw new Error(`In-Memory MongoDB failed to initialize: ${err.message}`);
+  }
 }
 
 export async function disconnectDB() {

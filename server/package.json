@@ -11,7 +11,8 @@
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
     "seed": "node src/seed/run.js",
-    "test": "node --test tests/fraudEngine.test.js"
+    "test": "node --test tests/fraudEngine.test.js",
+    "cache-mongo": "node -e \"import('mongodb-memory-server').then(m => m.MongoMemoryServer.create()).then(s => { console.log('MongoDB binary cached successfully at', s.getUri()); return s.stop(); }).catch(e => console.error('Cache failed:', e.message))\""
   },
   "dependencies": {
     "cors": "^2.8.5",

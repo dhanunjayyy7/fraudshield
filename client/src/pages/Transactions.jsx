@@ -63,6 +63,9 @@ function ReviewPanel({ tx, onReviewed }) {
           <div className="meta-pill"><strong>Location:</strong> {tx.city || 'Unknown'}{tx.country ? `, ${tx.country}` : ''}</div>
           <div className="meta-pill"><strong>Category:</strong> {CATEGORY_LABEL(tx.category)}</div>
           <div className="meta-pill"><strong>Score:</strong> {tx.riskScore}/100</div>
+          {tx.mlAnomalyScore !== undefined && (
+            <div className="meta-pill"><strong>ML Anomaly Index:</strong> {tx.mlAnomalyScore}/100</div>
+          )}
         </div>
       </div>
 

@@ -36,6 +36,7 @@ router.post(
       timestamp,
       riskScore: risk.score,
       riskLevel: risk.level,
+      mlAnomalyScore: risk.mlAnomalyScore || 0,
       reasons: risk.reasons,
       status: risk.flagged ? 'under_review' : 'cleared',
     });

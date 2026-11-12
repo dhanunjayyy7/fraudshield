@@ -275,6 +275,9 @@ export default function Simulator({ userId, customerName, onNavigate }) {
                   <div className="result-badges-row">
                     <RiskBadge level={result.risk.level} />
                     <span className="result-amount-tag">{formatINR(result.transaction.amount)}</span>
+                    {result.risk.mlAnomalyScore !== undefined && (
+                      <span className="meta-pill"><strong>ML Anomaly:</strong> {result.risk.mlAnomalyScore}/100</span>
+                    )}
                   </div>
                   <p className="result-verdict-note">
                     {result.risk.flagged

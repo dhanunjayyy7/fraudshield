@@ -1,119 +1,189 @@
-# FraudShield: AI-Assisted Fraud Detection
+# FraudShield: AI-Powered Fraud Detection System
 
-An end-to-end fraud monitoring app for bank transactions. It scores every transaction against the
-customer's own 90-day history, explains each flag in plain language, and tracks analyst decisions to
-measure how accurate the flags are.
+**Course:** AI for Finance (CIA-2)  
+**Project:** Option 3 — AI-Powered Fraud Detection System  
+**Student:** Dhanunjay (`2102508679`)
 
-This is **Project 3** from the AI for Finance CIA-2 brief: *AI-Powered Fraud Detection System*.
+---
 
-## Features
+## 1. Overview
 
-| Area | What it does |
-| --- | --- |
-| Scoring engine | Eight explainable signals (amount outlier, velocity, duplicate charge, impossible travel, high-risk category, unusual hour, first-time merchant, round-figure transfer). Each signal adds points, and the total gives a 0 to 100 score. |
-| AI analyst notes | For flagged transactions, an LLM (Claude) writes a short analyst note from the signals. If no API key is set, a rule-based note is used instead, so the app always runs. |
-| AI risk briefing | A daily-style briefing for the fraud team, written by the LLM from aggregated metrics, with a rule-based fallback. |
-| Review queue | Analysts mark flags as *legitimate* or *confirmed fraud* with an optional note. These decisions drive the precision metric. |
-| Dashboard | Totals, flag rate, review queue, risk distribution, 14-day trend, most common signals, and amount at risk. |
-| Simulator | Score a custom transaction, or load a preset scenario (normal purchase, 3 AM crypto, card abroad, round-figure wire). |
-| Demo data | One click loads about 350 realistic transactions for three customers, scored by the same engine. |
+**FraudShield** is an end-to-end financial surveillance and fraud monitoring platform built for digital banking, UPI, and card payments. It evaluates transactions in real time against each customer's personal rolling 90-day spending baseline, flags suspicious activities using an explainable multi-signal engine, synthesizes natural-language incident briefings with an AI copilot (Claude / Gemini), and captures human analyst decisions in a closed feedback loop.
 
-## Architecture
+---
+
+## 2. Key Features
+
+- **Hero Threat Telemetry & Dashboard:** 14-day transaction volume vs. flagged trend chart, key operational metrics (Total Scored, Flagged Incidents, Flag Rate, Average Risk Score), and an executive threat briefing synthesized by AI.
+- **Unified Multi-Customer Feed:** Real-time transaction stream across all customer accounts with customer avatars, search, and quick severity filters (`Flagged ≥40`, `Critical ≥75`, `High 50–74`, `Medium 25–49`, `Cleared <25`).
+- **Customer 90-Day Baseline Profile:** Click any customer's name to open their behavioral baseline drawer—revealing average transaction size, max ticket, habitual hours, frequent cities, and monthly velocity.
+- **8 Explainable Heuristic Signals:** Every point in the 0–100 risk score maps directly to an auditable signal code (e.g., Z-score amount outlier, velocity spikes, duplicate charges, impossible geo-travel, midnight crypto purchases).
+- **Interactive Live Simulator:** Test ad-hoc transaction payloads against customer baselines in real time, with preset fraud scenarios (3 AM Crypto, Impossible Dubai Travel, Round Wire Transfer, Everyday Grocery) and side-by-side ML anomaly scoring.
+- **Analyst Triage & Feedback Loop:** Slide-out inspection drawer with pre-filled resolution notes to mark transactions as *Legitimate* or *Confirmed Fraud*, directly computing live detection precision.
+- **Dual AI Copilot with Resilient Fallback:** Supports Anthropic Claude (`claude-haiku-5-5`) and Google Gemini (`gemini-2.5-flash`), with a deterministic rule-based template engine fallback when no API keys are provided.
+- **Adaptive Dark / Light Themes:** Modern dark fintech theme by default with seamless high-contrast light mode toggle.
+
+---
+
+## 3. Architecture & AI Methodology
 
 ```
-React (Vite) UI  ──/api──▶  Express REST API  ──▶  MongoDB (Mongoose)
-                               │
-                               ├── fraudEngine.js   deterministic, explainable scoring (pure, unit-tested)
-                               └── aiExplainer.js   LLM notes and briefing, with rule-based fallback
+┌────────────────────────────────────────────────────────┐
+│                   React 18.3 UI                        │
+│     (Vite · Lucide Icons · Dark/Light Responsive UI)   │
+└───────────────────────────┬────────────────────────────┘
+                            │ REST (/api)
+┌───────────────────────────▼────────────────────────────┐
+│                  Express Backend API                   │
+│  ┌──────────────────────────────────────────────────┐  │
+│  │ 1. Statistical Baseline: Rolling 90-Day Z-Score  │  │
+│  ├──────────────────────────────────────────────────┤  │
+│  │ 2. Deterministic Heuristic Engine (8 Signals)    │  │
+│  ├──────────────────────────────────────────────────┤  │
+│  │ 3. ML Anomaly Index (Display-Only Baseline Dev.) │  │
+│  ├──────────────────────────────────────────────────┤  │
+│  │ 4. AI Copilot: Claude / Gemini / Rule Fallback   │  │
+│  └──────────────────────────────────────────────────┘  │
+└───────────────────────────┬────────────────────────────┘
+                            │ Mongoose ODM
+┌───────────────────────────▼────────────────────────────┐
+│      MongoDB (Atlas in Prod / In-Memory in Dev)        │
+└────────────────────────────────────────────────────────┘
 ```
 
-Key design decision: **the score is decided by rules, not by the LLM.** A bank has to justify every
-decline or hold to an auditor, so each point in the score maps to a named signal. The LLM only turns
-those signals into readable prose. It never decides whether a transaction is fraud.
+### Decoupling Scoring Authority from Generative AI
+Under financial compliance regulations (e.g., RBI, Basel, GDPR), financial institutions must provide clear, deterministic reasons for declining or holding transactions. Generative LLMs cannot provide mathematical guarantees and are susceptible to hallucinations. 
 
-## Project layout
+**FraudShield's AI design strictly separates scoring from explanation:**
+1. **Decision Authority:** 100% deterministic. Computed via rolling statistical Z-scores and 8 explainable heuristic rules (`fraudEngine.js`).
+2. **ML Anomaly Index:** An independent parallel multivariate metric assessing outlier density (`mlAnomaly.js`). Displayed side-by-side in the simulator for comparative analysis without altering official scores.
+3. **Cognitive Copilot:** Large Language Models (`claude-haiku-5-5` or `gemini-2.5-flash`) translate structured numerical telemetry into readable analyst notes and executive briefings (`aiExplainer.js`). The LLM never decides whether a transaction is fraudulent.
+4. **Resilient Fallback:** If API keys are missing or remote endpoints time out, a deterministic template engine automatically produces clean briefings, ensuring zero service interruptions.
+
+---
+
+## 4. Tech Stack & Folder Structure
+
+- **Frontend:** React 18.3, Vite 5.4, Lucide React icons, CSS variables.
+- **Backend:** Node.js (v18.18+ / v24 ES Modules), Express 4.21, Mongoose 8.9.
+- **Database:** MongoDB with automated `mongodb-memory-server` fallback for zero-setup local dev.
+- **Testing:** Node.js native test runner (`node --test`), 10 pure unit tests.
 
 ```
 AI FOR FINANCE/
-├── server/
+├── client/                     # Vite React Frontend
 │   ├── src/
-│   │   ├── config/        constants (categories, thresholds), DB connection
-│   │   ├── models/        Transaction schema
-│   │   ├── services/      fraudEngine.js, aiExplainer.js
-│   │   ├── routes/        transactions, analytics, customers, seed
-│   │   ├── middleware/    async wrapper, error handler
-│   │   ├── utils/         validation
-│   │   └── seed/          demo data generator and runner
-│   └── tests/             fraud engine unit tests
-├── client/
-│   └── src/
-│       ├── pages/         Dashboard, Transactions, Simulator
-│       ├── components/    badges, stat cards, score ring
-│       └── api.js         API client
-├── README.md
-└── PROJECT_REPORT.md
+│   │   ├── components/         # Common UI components (Navbar, Drawer, Modal, RiskBar)
+│   │   ├── pages/              # Dashboard, Transactions, Simulator
+│   │   ├── api.js              # Centralized API client (supports relative /api URLs)
+│   │   └── styles.css          # Design system tokens and styles
+│   ├── package.json
+│   └── vite.config.js
+├── server/                     # Express Backend
+│   ├── src/
+│   │   ├── config/             # DB connection, constants, risk thresholds
+│   │   ├── models/             # Transaction Mongoose model
+│   │   ├── services/           # fraudEngine.js, mlAnomaly.js, aiExplainer.js
+│   │   ├── routes/             # transactions, analytics, customers, seed, health
+│   │   ├── seed/               # Deterministic 90-day demo generator
+│   │   └── index.js            # Express application entrypoint
+│   ├── tests/                  # Pure unit test suite (10 tests)
+│   ├── .env.example
+│   └── package.json
+├── PROJECT_REPORT.md           # Formal academic submission report
+├── DEMO_SCRIPT.md              # 90-second click-by-click presentation script
+├── vercel.json                 # Vercel unified full-stack deployment config
+└── README.md
 ```
 
-## Running it locally
+---
 
-You need **Node.js 18.18 or newer**. You do **not** need to install MongoDB: if no database is
-reachable, the server automatically starts an in-memory MongoDB and loads the demo data, so the app runs
-with zero setup. (The first run downloads a small MongoDB binary, so it needs internet once.)
+## 5. Environment Variables
 
-**1. Start the API** (in one terminal)
+| Variable | Location | Default / Example | Description |
+| :--- | :--- | :--- | :--- |
+| `PORT` | `server/.env` | `5000` | Local backend listening port |
+| `MONGODB_URI` | `server/.env` | *(empty = in-memory fallback)* | Connection string for MongoDB (required in production) |
+| `ANTHROPIC_API_KEY` | `server/.env` | `sk-ant-...` | Optional API key for Anthropic Claude |
+| `ANTHROPIC_MODEL` | `server/.env` | `claude-haiku-5-5` | Anthropic model identifier |
+| `GEMINI_API_KEY` | `server/.env` | `AIzaSy...` | Optional API key for Google Gemini |
+| `GEMINI_MODEL` | `server/.env` | `gemini-2.5-flash` | Gemini model identifier |
+| `ADMIN_KEY` | `server/.env` | `fs_admin_secret_key` | Secret key protecting `/api/seed` in production |
+| `NODE_ENV` | `server/.env` | `development` | Set to `production` in deployment |
+| `VITE_API_URL` | `client/.env` | *(empty in prod for relative `/api`)* | Base URL for API requests in dev |
+| `VITE_DEMO_MODE` | `client/.env` | `false` | When `true`, displays "Reset Demo" button in UI |
 
+---
+
+## 6. How to Run Locally
+
+### Prerequisites
+- Node.js 18.18 or newer (v20+ recommended).
+- Internet connection on first run to download the ephemeral in-memory MongoDB binary.
+
+### 1. Backend Setup & Tests
 ```bash
 cd server
 npm install
-npm test                    # 10 unit tests for the fraud engine
-npm run dev                 # API on http://localhost:5000
+npm test              # Run 10 engine unit tests
+npm run dev           # Starts API server on http://localhost:5000
 ```
+*Note: If no local MongoDB is running, the server automatically starts an in-memory database and populates 347 realistic transactions across 3 customer archetypes.*
 
-On startup it prints the database mode. With no MongoDB installed you will see
-`database: in-memory demo` and it seeds itself automatically.
-
-**2. Start the UI** (in a second terminal)
-
+### 2. Frontend Setup
+In a second terminal:
 ```bash
 cd client
 npm install
-npm run dev                 # UI on http://localhost:5173
+npm run dev           # Starts Vite dev server on http://localhost:5173
 ```
+Open **`http://localhost:5173`** in your browser.
 
-Open http://localhost:5173.
+---
 
-### Using a real database instead (optional)
+## 7. How to Deploy to Vercel (Unified Single Project)
 
-Copy `.env.example` to `.env` in `server/` and set `MONGODB_URI` to a local MongoDB or a free MongoDB
-Atlas cluster. Reload demo data any time with the **Load demo data** button, or `npm run seed`.
-The in-memory database resets every time the server restarts; a real database keeps your data.
+The project includes a unified [`vercel.json`](file:///vercel.json) that compiles the Vite frontend into static assets and exposes the Express backend as a serverless function under `/api/*`.
 
-### Enabling the LLM features
+### Step-by-Step Vercel Deployment:
+1. Ensure your MongoDB Atlas cluster is set up and obtain your `MONGODB_URI`.
+2. Seed your MongoDB Atlas cluster once using the seed utility:
+   ```bash
+   cd server
+   MONGODB_URI="your_atlas_connection_string" npm run seed
+   ```
+3. Deploy using the Vercel CLI:
+   ```bash
+   vercel login
+   vercel --prod
+   ```
+4. Configure Environment Variables in the Vercel Project Settings:
+   - `MONGODB_URI`: Your MongoDB Atlas URI
+   - `NODE_ENV`: `production`
+   - `ADMIN_KEY`: Strong random secret key
+   - `ANTHROPIC_API_KEY` (or `GEMINI_API_KEY`): Optional LLM keys
+5. The deployed application serves the full UI and routes all backend requests to `/api/*` seamlessly.
 
-1. Create an API key at https://console.anthropic.com.
-2. Put it in `server/.env` as `ANTHROPIC_API_KEY=...`. Never commit this file. `.gitignore` already excludes it.
-3. Restart the API. The sidebar shows **LLM explanations on** when it is active.
+---
 
-If the API call fails or times out, the app quietly falls back to rule-based notes and logs a warning.
+## 8. API Reference
 
-## API reference
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/health` | Service health, database connection status, and active AI model/provider |
+| `GET` | `/api/customers` | Returns all 3 customer archetypes and their profile metadata |
+| `GET` | `/api/transactions` | Filterable transaction feed (`userId`, `level`, `flagged`, `status`, `search`, `page`, `limit`) |
+| `POST` | `/api/transactions` | Scores an ad-hoc transaction against historical baseline and stores it |
+| `PATCH` | `/api/transactions/:id/review` | Updates analyst review status (`legitimate` / `confirmed_fraud`) and note |
+| `GET` | `/api/analytics/summary` | Aggregated threat metrics, volume breakdown, and risk distribution |
+| `GET` | `/api/analytics/briefing` | Synthesizes an executive risk briefing using active AI provider |
+| `POST` | `/api/seed` | Resets and re-seeds demo data (protected by `ADMIN_KEY` in production) |
 
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| GET | `/api/health` | Status and whether the LLM is enabled |
-| GET | `/api/customers` | Demo customers |
-| POST | `/api/transactions` | Score, store, and (if flagged) explain a transaction |
-| GET | `/api/transactions?userId&level&status&page&limit` | Filtered, paginated feed |
-| PATCH | `/api/transactions/:id/review` | Record an analyst decision |
-| GET | `/api/analytics/summary?userId` | Aggregated metrics for the dashboard |
-| GET | `/api/analytics/briefing?userId` | AI (or rule-based) risk briefing |
-| POST | `/api/seed` | Reload demo data (requires `ALLOW_SEED=true`) |
+---
 
-Validation errors return `400` with a per-field `details` object. Unknown routes return `404`.
+## 9. Academic Project Submission Details
 
-## Limitations and next steps
-
-- **No authentication.** The app assumes an internal analyst tool. Production use needs login with role-based access.
-- **Rules are hand-tuned.** A real system would learn the thresholds from labelled data, for example with an isolation forest or gradient boosting, and keep the rules as explainable guardrails.
-- **Demo data is synthetic.** It was generated with a seeded random generator, and it is anchored to today's date so the dashboard always looks current.
-- **Precision only.** Recall needs fraud that was never flagged to be found later, which requires chargeback data.
+- **Student:** Dhanunjay  
+- **USN:** 2102508679  
+- **Course:** AI for Finance, Semester 3, CIA-2  
+- **Documentation:** See [`PROJECT_REPORT.md`](file:///PROJECT_REPORT.md) for full empirical evaluation and [`DEMO_SCRIPT.md`](file:///DEMO_SCRIPT.md) for the live presentation walkthrough.

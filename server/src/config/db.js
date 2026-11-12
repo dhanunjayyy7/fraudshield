@@ -2,13 +2,59 @@ import mongoose from 'mongoose';
 
 let memoryServer = null;
 
+// Cache the Mongoose connection across serverless invocations
+let cached = global.mongooseConnection;
+if (!cached) {
+  cached = global.mongooseConnection = { conn: null, promise: null };
+}
+
 // Connects to MongoDB.
+// In production: Requires MONGODB_URI, caches connection, never loads mongodb-memory-server.
+// In development:
 // 1. USE_MEMORY_DB=true -> immediately starts in-memory MongoDB.
 // 2. Reachable MONGODB_URI -> connects to real database.
 // 3. Fallback -> starts in-memory MongoDB so app runs with zero setup.
 export async function connectDB() {
   mongoose.set('strictQuery', true);
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/fraudshield';
+
+  const isProd = process.env.NODE_ENV === 'production';
+  const uri = process.env.MONGODB_URI || (isProd ? null : 'mongodb://127.0.0.1:27017/fraudshield');
+
+  if (isProd) {
+    if (!uri) {
+      throw new Error(
+        'Production environment requires MONGODB_URI to be configured. ' +
+        'Please set MONGODB_URI in your Vercel project environment variables.'
+      );
+    }
+
+    if (cached.conn && mongoose.connection.readyState === 1) {
+      return { mode: 'external', uri };
+    }
+
+    if (!cached.promise) {
+      const opts = {
+        bufferCommands: false,
+        serverSelectionTimeoutMS: 5000,
+      };
+      cached.promise = mongoose.connect(uri, opts).then((m) => m);
+    }
+
+    try {
+      cached.conn = await cached.promise;
+      console.log(`[DATABASE] Connected to MongoDB Atlas in production.`);
+      return { mode: 'external', uri };
+    } catch (err) {
+      cached.promise = null;
+      throw new Error(`Failed to connect to production MongoDB: ${err.message}`);
+    }
+  }
+
+  // Development mode:
+  if (cached.conn && mongoose.connection.readyState === 1) {
+    return { mode: 'external', uri };
+  }
+
   const allowMemoryFallback = process.env.ALLOW_MEMORY_DB !== 'false';
 
   if (process.env.USE_MEMORY_DB === 'true') {

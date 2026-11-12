@@ -1,5 +1,11 @@
 node_modules/
 dist/
+client/dist/
+.vercel/
 .env
+.env.local
+.env.*.local
+server/.env
+client/.env
 *.log
 .DS_Store

@@ -34,7 +34,7 @@ export async function buildSummary(userId) {
     ]),
     Transaction.aggregate([{ $match: match }, { $group: { _id: '$riskLevel', count: { $sum: 1 } } }]),
     Transaction.aggregate([
-      { $match: match },
+      { $match: { ...match, riskScore: { $gte: FLAG_THRESHOLD } } },
       { $unwind: '$reasons' },
       {
         $group: {

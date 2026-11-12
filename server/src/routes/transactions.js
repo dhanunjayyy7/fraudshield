@@ -61,6 +61,7 @@ router.get(
     if (userId) filter.userId = userId;
     if (RISK_LEVELS.includes(req.query.level)) filter.riskLevel = req.query.level;
     if (STATUSES.includes(req.query.status)) filter.status = req.query.status;
+    if (req.query.flagged === 'true') filter.riskScore = { $gte: FLAG_THRESHOLD };
 
     const page = clampInt(req.query.page, 1, 100_000, 1);
     const limit = clampInt(req.query.limit, 1, 100, 20);

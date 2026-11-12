@@ -144,7 +144,7 @@ function TimelineChart({ points }) {
   );
 }
 
-export default function Dashboard({ userId, customerName, onNavigate, onLoadDemo }) {
+export default function Dashboard({ userId, customerName, onNavigate, onLoadDemo, aiConfig }) {
   const [summary, setSummary] = useState(null);
   const [briefing, setBriefing] = useState(null);
   const [error, setError] = useState('');
@@ -277,7 +277,13 @@ export default function Dashboard({ userId, customerName, onNavigate, onLoadDemo
             </div>
             <div className="card-head-actions">
               <span className={`source-tag source-${briefing?.source || 'rules'}`}>
-                {briefing?.source === 'llm' ? 'Claude 3.5 AI Generated' : 'Deterministic Rule Engine'}
+                {briefing?.source === 'llm'
+                  ? (aiConfig?.provider === 'anthropic'
+                      ? `Claude (${aiConfig.model})`
+                      : aiConfig?.provider === 'gemini'
+                      ? `Gemini (${aiConfig.model})`
+                      : `LLM (${aiConfig?.model || 'AI'})`)
+                  : 'Deterministic Rule Engine'}
               </span>
               <button
                 className="btn-icon"

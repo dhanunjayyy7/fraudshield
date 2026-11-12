@@ -58,7 +58,7 @@ const INITIAL_FORM = {
   timestamp: '',
 };
 
-export default function Simulator({ userId, customerName, onNavigate }) {
+export default function Simulator({ userId, customerName, onNavigate, aiConfig }) {
   const [form, setForm] = useState(INITIAL_FORM);
   const [activeScenarioId, setActiveScenarioId] = useState(null);
   const [result, setResult] = useState(null);
@@ -314,7 +314,13 @@ export default function Simulator({ userId, customerName, onNavigate }) {
                       <strong>AI Cognitive Analyst Note</strong>
                     </div>
                     <span className={`source-tag source-${result.transaction.explanationSource || 'rules'}`}>
-                      {result.transaction.explanationSource === 'llm' ? 'Claude 3.5 Synthesis' : 'Rule Heuristics'}
+                      {result.transaction.explanationSource === 'llm'
+                        ? (aiConfig?.provider === 'anthropic'
+                            ? `Claude (${aiConfig.model})`
+                            : aiConfig?.provider === 'gemini'
+                            ? `Gemini (${aiConfig.model})`
+                            : `LLM (${aiConfig?.model || 'AI'})`)
+                        : 'Rule Heuristics'}
                     </span>
                   </div>
                   <p className="explain-text">{result.transaction.aiExplanation}</p>

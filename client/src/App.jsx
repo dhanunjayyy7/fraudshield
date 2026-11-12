@@ -15,6 +15,7 @@ export default function App() {
   const [customers, setCustomers] = useState([]);
   const [userId, setUserId] = useState('');
   const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiConfig, setAiConfig] = useState({ enabled: false, provider: 'rules', model: 'deterministic-rules' });
   const [serverDown, setServerDown] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [toast, setToast] = useState(null);
@@ -38,7 +39,14 @@ export default function App() {
   useEffect(() => {
     api
       .health()
-      .then((h) => setAiEnabled(h.aiEnabled))
+      .then((h) => {
+        setAiEnabled(Boolean(h.aiEnabled));
+        setAiConfig({
+          enabled: Boolean(h.aiEnabled),
+          provider: h.provider || 'rules',
+          model: h.model || 'deterministic-rules',
+        });
+      })
       .catch(() => setServerDown(true));
 
     api
@@ -123,9 +131,15 @@ export default function App() {
           <div className="engine-status-box">
             <div className="engine-status-header">
               <span className="engine-label">AI Engine</span>
-              <span className={`ai-pill ${aiEnabled ? 'on' : ''}`}>
+              <span className={`ai-pill ${aiConfig.enabled ? 'on' : ''}`}>
                 <i aria-hidden="true" />
-                {aiEnabled ? 'Claude 3.5 Active' : 'Rules Fallback'}
+                {aiConfig.enabled
+                  ? (aiConfig.provider === 'anthropic'
+                      ? `Claude (${aiConfig.model})`
+                      : aiConfig.provider === 'gemini'
+                      ? `Gemini (${aiConfig.model})`
+                      : `${aiConfig.model}`)
+                  : 'Rules Fallback'}
               </span>
             </div>
             <p className="engine-note">
@@ -195,6 +209,7 @@ export default function App() {
               customerName={customer?.name ?? ''}
               onNavigate={navigateTo}
               onLoadDemo={loadDemo}
+              aiConfig={aiConfig}
             />
           )}
           {page === 'transactions' && (
@@ -202,6 +217,7 @@ export default function App() {
               userId={userId}
               initialFilters={transactionFilters}
               onFilterChange={setTransactionFilters}
+              aiConfig={aiConfig}
             />
           )}
           {page === 'simulator' && (
@@ -209,6 +225,7 @@ export default function App() {
               userId={userId}
               customerName={customer?.name ?? 'this customer'}
               onNavigate={navigateTo}
+              aiConfig={aiConfig}
             />
           )}
         </main>

@@ -21,7 +21,7 @@ const ANALYST_QUICK_NOTES = [
   'Mule transfer pattern detected. Escalated to AML desk.',
 ];
 
-function ReviewPanel({ tx, onReviewed }) {
+function ReviewPanel({ tx, onReviewed, aiConfig }) {
   const [note, setNote] = useState(tx.reviewNote || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -50,7 +50,13 @@ function ReviewPanel({ tx, onReviewed }) {
               <strong>AI Cognitive Analyst Note</strong>
             </div>
             <span className={`source-tag source-${tx.explanationSource || 'rules'}`}>
-              {tx.explanationSource === 'llm' ? 'Claude 3.5 AI Synthesis' : 'Rule Heuristics'}
+              {tx.explanationSource === 'llm'
+                ? (aiConfig?.provider === 'anthropic'
+                    ? `Claude (${aiConfig.model})`
+                    : aiConfig?.provider === 'gemini'
+                    ? `Gemini (${aiConfig.model})`
+                    : `LLM (${aiConfig?.model || 'AI'})`)
+                : 'Rule Heuristics'}
             </span>
           </div>
           <p className="explain-text">
@@ -152,7 +158,7 @@ function ReviewPanel({ tx, onReviewed }) {
   );
 }
 
-export default function Transactions({ userId, initialFilters, onFilterChange }) {
+export default function Transactions({ userId, initialFilters, onFilterChange, aiConfig }) {
   const [filters, setFilters] = useState(() => ({
     level: initialFilters?.level || '',
     status: initialFilters?.status || '',
@@ -364,7 +370,7 @@ export default function Transactions({ userId, initialFilters, onFilterChange })
                       {open && (
                         <tr className="row-detail">
                           <td colSpan={6}>
-                            <ReviewPanel tx={tx} onReviewed={handleReviewed} />
+                            <ReviewPanel tx={tx} onReviewed={handleReviewed} aiConfig={aiConfig} />
                           </td>
                         </tr>
                       )}

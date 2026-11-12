@@ -1,25 +1,127 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Sparkles, CheckCircle2, XCircle, Search, User, X, Filter } from 'lucide-react';
 import { api } from '../api.js';
-import { CATEGORY_LABEL, formatDateTime, formatINR, LEVEL_LABEL, STATUS_LABEL } from '../format.js';
-import { EmptyState, RiskBadge, Spinner, StatusBadge } from '../components/common.jsx';
+import { CATEGORY_LABEL, formatCompactINR, formatDateTime, formatINR, LEVEL_LABEL, STATUS_LABEL } from '../format.js';
+import { CustomerAvatar, EmptyState, MiniRiskBar, RiskBadge, Spinner, StatusBadge } from '../components/common.jsx';
 
 const LEVEL_OPTIONS = ['', 'low', 'medium', 'high', 'critical'];
 const STATUS_OPTIONS = ['', 'under_review', 'cleared', 'confirmed_fraud', 'legitimate'];
 
 const QUICK_FILTERS = [
-  { id: 'all', label: 'All Transactions', filters: { level: '', status: '' } },
-  { id: 'queue', label: '🚨 Awaiting Review', filters: { level: '', status: 'under_review' } },
-  { id: 'critical', label: '🔥 Critical Risk', filters: { level: 'critical', status: '' } },
-  { id: 'high', label: '⚠️ High Risk', filters: { level: 'high', status: '' } },
-  { id: 'fraud', label: '🛑 Confirmed Fraud', filters: { level: '', status: 'confirmed_fraud' } },
+  { id: 'all', label: 'All', filters: { level: '', status: '', flagged: '' } },
+  { id: 'flagged', label: 'Flagged (≥40)', filters: { level: '', status: '', flagged: 'true' } },
+  { id: 'queue', label: 'Awaiting Review', filters: { level: '', status: 'under_review', flagged: '' } },
+  { id: 'critical', label: 'Critical Risk', filters: { level: 'critical', status: '', flagged: '' } },
+  { id: 'high', label: 'High Risk', filters: { level: 'high', status: '', flagged: '' } },
+  { id: 'fraud', label: 'Confirmed Fraud', filters: { level: '', status: 'confirmed_fraud', flagged: '' } },
 ];
 
 const ANALYST_QUICK_NOTES = [
-  'Customer confirmed transaction via phone/OTP.',
-  'Confirmed card compromise. Card blocked and dispute filed.',
-  'Known customer travel itinerary verified.',
-  'Mule transfer pattern detected. Escalated to AML desk.',
+  'Customer confirmed transaction via phone or SMS.',
+  'Confirmed compromised card. Card blocked and dispute filed.',
+  'Travel itinerary verified with customer.',
+  'Unusual transfer pattern. Escalated for verification.',
 ];
+
+function CustomerProfileModal({ customer, onClose, onFilterCustomer }) {
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    api
+      .summary(customer.id)
+      .then((data) => {
+        if (!cancelled) setSummary(data);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [customer.id]);
+
+  const t = summary?.totals || {};
+
+  return (
+    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
+      <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div className="cust-profile-head">
+            <CustomerAvatar name={customer.name} id={customer.id} size="lg" />
+            <div>
+              <h3>{customer.name}</h3>
+              <p className="sub">{customer.profile} · Home: {customer.homeCity}</p>
+            </div>
+          </div>
+          <button className="btn-icon" onClick={onClose} aria-label="Close profile">
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="modal-body">
+          <h4>90-Day Spending Profile</h4>
+          {loading ? (
+            <div className="page-center" style={{ minHeight: '140px' }}><Spinner /></div>
+          ) : (
+            <>
+              <div className="profile-stat-grid">
+                <div className="profile-stat-box">
+                  <span className="profile-stat-label">Total Transactions</span>
+                  <strong>{t.transactions ?? '–'}</strong>
+                </div>
+                <div className="profile-stat-box">
+                  <span className="profile-stat-label">Total Volume</span>
+                  <strong>{formatCompactINR(t.volume)}</strong>
+                </div>
+                <div className="profile-stat-box">
+                  <span className="profile-stat-label">Flagged</span>
+                  <strong className="text-warn">{t.flagged ?? 0} ({t.flaggedRate ?? 0}%)</strong>
+                </div>
+                <div className="profile-stat-box">
+                  <span className="profile-stat-label">Precision</span>
+                  <strong>{t.precision === null ? '–' : `${t.precision}%`}</strong>
+                </div>
+              </div>
+
+              {summary?.topSignals && summary.topSignals.length > 0 && (
+                <div style={{ marginTop: '16px' }}>
+                  <span className="profile-stat-label" style={{ display: 'block', marginBottom: '8px' }}>
+                    Frequent Flag Signals
+                  </span>
+                  <ul className="profile-signals-list">
+                    {summary.topSignals.map((s) => (
+                      <li key={s.code} className="profile-signal-item">
+                        <span>{s.label}</span>
+                        <span className="badge badge-sm badge-medium">{s.count}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="modal-footer">
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              onFilterCustomer(customer.id);
+              onClose();
+            }}
+          >
+            <Filter size={14} />
+            Filter Feed to {customer.name}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function ReviewPanel({ tx, onReviewed, aiConfig }) {
   const [note, setNote] = useState(tx.reviewNote || '');
@@ -39,51 +141,53 @@ function ReviewPanel({ tx, onReviewed, aiConfig }) {
     }
   };
 
+  const aiLabel = tx.explanationSource === 'llm'
+    ? (aiConfig?.provider === 'anthropic'
+        ? `Claude (${aiConfig.model})`
+        : aiConfig?.provider === 'gemini'
+        ? `Gemini (${aiConfig.model})`
+        : `AI (${aiConfig?.model || 'LLM'})`)
+    : 'Rule-based';
+
   return (
     <div className="review-panel">
-      {/* Left Column: AI Reasoning & Analyst Directive */}
+      {/* Left: AI explanation and context */}
       <div className="review-col-left">
         <div className="explain">
           <div className="explain-head">
             <div className="explain-title-row">
-              <span className="sparkle-icon" aria-hidden="true">✨</span>
-              <strong>AI Cognitive Analyst Note</strong>
+              <Sparkles size={16} className="text-brand" aria-hidden="true" />
+              <strong>Analyst Note</strong>
             </div>
             <span className={`source-tag source-${tx.explanationSource || 'rules'}`}>
-              {tx.explanationSource === 'llm'
-                ? (aiConfig?.provider === 'anthropic'
-                    ? `Claude (${aiConfig.model})`
-                    : aiConfig?.provider === 'gemini'
-                    ? `Gemini (${aiConfig.model})`
-                    : `LLM (${aiConfig?.model || 'AI'})`)
-                : 'Rule Heuristics'}
+              {aiLabel}
             </span>
           </div>
           <p className="explain-text">
-            {tx.aiExplanation || 'No anomaly flags triggered. Transaction cleared baseline checks.'}
+            {tx.aiExplanation || 'No flags triggered. Transaction cleared baseline checks.'}
           </p>
         </div>
 
         <div className="tx-meta-summary">
           <div className="meta-pill"><strong>Channel:</strong> {tx.channel.toUpperCase()}</div>
-          <div className="meta-pill"><strong>Location:</strong> {tx.city || 'Unknown'}{tx.country ? `, ${tx.country}` : ''}</div>
+          <div className="meta-pill"><strong>Location:</strong> {tx.city || 'Online'}{tx.country ? `, ${tx.country}` : ''}</div>
           <div className="meta-pill"><strong>Category:</strong> {CATEGORY_LABEL(tx.category)}</div>
-          <div className="meta-pill"><strong>Score:</strong> {tx.riskScore}/100</div>
+          <div className="meta-pill"><strong>Risk Score:</strong> {tx.riskScore}/100</div>
           {tx.mlAnomalyScore !== undefined && (
-            <div className="meta-pill"><strong>ML Anomaly Index:</strong> {tx.mlAnomalyScore}/100</div>
+            <div className="meta-pill"><strong>ML Anomaly Score:</strong> {tx.mlAnomalyScore}/100</div>
           )}
         </div>
       </div>
 
-      {/* Right Column: Contributing Signals */}
+      {/* Right: Signals fired */}
       <div className="review-col-right">
         <div className="reasons">
           <div className="reasons-head">
-            <strong>Contributing Anomaly Signals</strong>
-            <span className="sub">{tx.reasons.length} rule{tx.reasons.length === 1 ? '' : 's'} triggered</span>
+            <strong>Contributing Signals</strong>
+            <span className="sub">{tx.reasons.length} signal{tx.reasons.length === 1 ? '' : 's'}</span>
           </div>
           {tx.reasons.length === 0 ? (
-            <p className="muted small">No malicious or anomalous patterns detected.</p>
+            <p className="muted small">No risk signals triggered.</p>
           ) : (
             <ul>
               {tx.reasons.map((r) => (
@@ -100,14 +204,14 @@ function ReviewPanel({ tx, onReviewed, aiConfig }) {
         </div>
       </div>
 
-      {/* Full Width Footer: Decision Workflow */}
+      {/* Full width action bar */}
       <div className="review-actions-full">
         {tx.status === 'under_review' ? (
           <div className="review-actions">
             <label className="field">
               <div className="field-head-row">
                 <span>Analyst Resolution Note</span>
-                <span className="sub">Select a preset or enter custom resolution:</span>
+                <span className="sub">Select a note or type your own:</span>
               </div>
               <div className="quick-notes-wrap">
                 {ANALYST_QUICK_NOTES.map((presetNote) => (
@@ -125,7 +229,7 @@ function ReviewPanel({ tx, onReviewed, aiConfig }) {
                 value={note}
                 maxLength={500}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="e.g. Spoke with customer, confirmed Dubai terminal purchase."
+                placeholder="e.g. Verified with customer over phone."
               />
             </label>
             <div className="button-row">
@@ -134,22 +238,24 @@ function ReviewPanel({ tx, onReviewed, aiConfig }) {
                 disabled={busy}
                 onClick={() => decide('legitimate')}
               >
-                ✓ Mark Legitimate (False Positive)
+                <CheckCircle2 size={16} />
+                Mark Legitimate
               </button>
               <button
                 className="btn btn-danger"
                 disabled={busy}
                 onClick={() => decide('confirmed_fraud')}
               >
-                ✕ Confirm Fraud & Enforce Block
+                <XCircle size={16} />
+                Confirm Fraud
               </button>
             </div>
             {error && <p className="form-error">{error}</p>}
           </div>
         ) : (
           <div className="review-completed-banner">
-            <span className="status-indicator">✓ Case Resolved:</span>
-            <span>Reviewed at {tx.reviewedAt ? formatDateTime(tx.reviewedAt) : ''}</span>
+            <span className="status-indicator">Case resolved:</span>
+            <span>Reviewed {tx.reviewedAt ? formatDateTime(tx.reviewedAt) : ''}</span>
             {tx.reviewNote && <span className="completed-note">"{tx.reviewNote}"</span>}
           </div>
         )}
@@ -158,10 +264,12 @@ function ReviewPanel({ tx, onReviewed, aiConfig }) {
   );
 }
 
-export default function Transactions({ userId, initialFilters, onFilterChange, aiConfig }) {
+export default function Transactions({ customers = [], initialFilters, onFilterChange, aiConfig }) {
   const [filters, setFilters] = useState(() => ({
+    userId: initialFilters?.userId || '',
     level: initialFilters?.level || '',
     status: initialFilters?.status || '',
+    flagged: initialFilters?.flagged || '',
   }));
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -169,13 +277,20 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState(null);
+  const [activeProfileCustomer, setActiveProfileCustomer] = useState(null);
 
-  // Sync external filters (e.g. from Dashboard click-throughs)
+  // Map customer IDs to objects
+  const customerMap = useMemo(() => {
+    return new Map(customers.map((c) => [c.id, c]));
+  }, [customers]);
+
   useEffect(() => {
     if (initialFilters) {
       setFilters({
+        userId: initialFilters.userId || '',
         level: initialFilters.level || '',
         status: initialFilters.status || '',
+        flagged: initialFilters.flagged || '',
       });
       setPage(1);
     }
@@ -191,11 +306,11 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
     setLoading(true);
     setError('');
     api
-      .transactions({ userId, page, limit: 15, ...filters })
+      .transactions({ page, limit: 15, ...filters })
       .then(setData)
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [userId, page, filters]);
+  }, [page, filters]);
 
   useEffect(() => {
     load();
@@ -211,13 +326,15 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
     });
   };
 
-  // Instant client-side search filter across active page
   const filteredItems = useMemo(() => {
     if (!data?.items) return [];
     if (!searchQuery.trim()) return data.items;
     const q = searchQuery.toLowerCase().trim();
     return data.items.filter((tx) => {
+      const cust = customerMap.get(tx.userId);
+      const custName = cust ? cust.name.toLowerCase() : '';
       return (
+        custName.includes(q) ||
         tx.merchant.toLowerCase().includes(q) ||
         tx.category.toLowerCase().includes(q) ||
         (tx.city && tx.city.toLowerCase().includes(q)) ||
@@ -225,30 +342,31 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
         String(tx.amount).includes(q)
       );
     });
-  }, [data?.items, searchQuery]);
+  }, [data?.items, searchQuery, customerMap]);
 
   return (
     <div className="page">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Real-Time Surveillance</p>
-          <h1>Activity Feed & Triage</h1>
-          <p className="muted">
-            Inspect transactions, examine individual machine scoring signals, and review high-risk flags.
+          <h1>Activity Feed</h1>
+          <p className="page-subtitle">
+            All customer transactions monitored in real time with explainable anomaly scores.
           </p>
         </div>
       </header>
 
-      {/* Quick Filter Chips */}
+      {/* Quick filter chips */}
       <div className="quick-filter-bar">
         {QUICK_FILTERS.map((qf) => {
           const isActive =
-            filters.level === qf.filters.level && filters.status === qf.filters.status;
+            filters.level === qf.filters.level &&
+            filters.status === qf.filters.status &&
+            filters.flagged === qf.filters.flagged;
           return (
             <button
               key={qf.id}
               className={`chip ${isActive ? 'chip-active' : ''}`}
-              onClick={() => updateFilters(qf.filters)}
+              onClick={() => updateFilters({ ...filters, ...qf.filters })}
             >
               {qf.label}
             </button>
@@ -256,38 +374,54 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
         })}
       </div>
 
-      {/* Search & Dropdown Toolbar */}
+      {/* Search & customer filter toolbar */}
       <div className="toolbar">
         <div className="search-wrap">
-          <span className="search-icon" aria-hidden="true">🔍</span>
+          <Search size={15} className="search-icon" aria-hidden="true" />
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search merchant, city, category, amount..."
+            placeholder="Search by customer, merchant, city, amount…"
             className="search-input"
           />
           {searchQuery && (
             <button className="search-clear" onClick={() => setSearchQuery('')} aria-label="Clear search">
-              ✕
+              <X size={14} />
             </button>
           )}
         </div>
 
+        {/* Customer Filter */}
         <label className="field inline">
-          <span>Risk Level</span>
+          <span>Customer</span>
           <select
-            value={filters.level}
-            onChange={(e) => updateFilters({ ...filters, level: e.target.value })}
+            value={filters.userId}
+            onChange={(e) => updateFilters({ ...filters, userId: e.target.value })}
           >
-            {LEVEL_OPTIONS.map((o) => (
-              <option key={o} value={o}>{o ? LEVEL_LABEL[o] : 'All Risk Levels'}</option>
+            <option value="">All Customers</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
             ))}
           </select>
         </label>
 
         <label className="field inline">
-          <span>Triage Status</span>
+          <span>Risk</span>
+          <select
+            value={filters.level}
+            onChange={(e) => updateFilters({ ...filters, level: e.target.value, flagged: '' })}
+          >
+            {LEVEL_OPTIONS.map((o) => (
+              <option key={o} value={o}>{o ? LEVEL_LABEL[o] : 'All Risk'}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="field inline">
+          <span>Status</span>
           <select
             value={filters.status}
             onChange={(e) => updateFilters({ ...filters, status: e.target.value })}
@@ -300,9 +434,7 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
 
         {data && (
           <span className="muted toolbar-count">
-            {filteredItems.length !== data.items.length
-              ? `${filteredItems.length} matching (${data.total} total)`
-              : `${data.total} transactions total`}
+            {data.total} transaction{data.total === 1 ? '' : 's'}
           </span>
         )}
       </div>
@@ -312,7 +444,7 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
 
       {data && filteredItems.length === 0 && !loading && (
         <EmptyState title="No transactions match these filters">
-          {searchQuery ? `No results found for "${searchQuery}".` : 'Try clearing filters or selecting another customer.'}
+          {searchQuery ? `No results found for "${searchQuery}".` : 'Try clearing filters to see all activity.'}
         </EmptyState>
       )}
 
@@ -323,9 +455,10 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
               <thead>
                 <tr>
                   <th>Timestamp</th>
+                  <th>Customer</th>
                   <th>Merchant & Channel</th>
                   <th>Category</th>
-                  <th className="num">Amount (INR)</th>
+                  <th className="num">Amount</th>
                   <th>Risk Score</th>
                   <th>Status</th>
                 </tr>
@@ -333,6 +466,13 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
               <tbody>
                 {filteredItems.map((tx) => {
                   const open = openId === tx._id;
+                  const customer = customerMap.get(tx.userId) || {
+                    id: tx.userId,
+                    name: tx.userId,
+                    homeCity: tx.city || 'India',
+                    profile: 'Customer',
+                  };
+
                   return (
                     <Fragment key={tx._id}>
                       <tr
@@ -344,6 +484,23 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
                       >
                         <td data-label="Date">
                           <span className="tx-date">{formatDateTime(tx.timestamp)}</span>
+                        </td>
+                        <td
+                          data-label="Customer"
+                          className="cust-cell"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveProfileCustomer(customer);
+                          }}
+                          title={`Click to view ${customer.name}'s spending profile`}
+                        >
+                          <div className="cust-pill">
+                            <CustomerAvatar name={customer.name} id={customer.id} size="sm" />
+                            <div className="cust-info">
+                              <span className="cust-name">{customer.name}</span>
+                              <span className="cust-city">{customer.homeCity}</span>
+                            </div>
+                          </div>
                         </td>
                         <td data-label="Merchant">
                           <strong>{tx.merchant}</strong>
@@ -360,7 +517,11 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
                         <td data-label="Risk">
                           <div className="score-cell">
                             <RiskBadge level={tx.riskLevel} />
-                            <span className="sub font-mono">{tx.riskScore}/100</span>
+                            {tx.riskScore > 0 ? (
+                              <MiniRiskBar score={tx.riskScore} level={tx.riskLevel} />
+                            ) : (
+                              <MiniRiskBar score={0} level="low" />
+                            )}
                           </div>
                         </td>
                         <td data-label="Status">
@@ -369,7 +530,7 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
                       </tr>
                       {open && (
                         <tr className="row-detail">
-                          <td colSpan={6}>
+                          <td colSpan={7}>
                             <ReviewPanel tx={tx} onReviewed={handleReviewed} aiConfig={aiConfig} />
                           </td>
                         </tr>
@@ -387,7 +548,7 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
               disabled={page <= 1}
               onClick={() => setPage((p) => p - 1)}
             >
-              ← Previous
+              Previous
             </button>
             <span className="muted">
               Page <strong>{data.page}</strong> of <strong>{data.pages}</strong>
@@ -397,10 +558,19 @@ export default function Transactions({ userId, initialFilters, onFilterChange, a
               disabled={page >= data.pages}
               onClick={() => setPage((p) => p + 1)}
             >
-              Next →
+              Next
             </button>
           </div>
         </div>
+      )}
+
+      {/* Customer Profile Modal */}
+      {activeProfileCustomer && (
+        <CustomerProfileModal
+          customer={activeProfileCustomer}
+          onClose={() => setActiveProfileCustomer(null)}
+          onFilterCustomer={(userId) => updateFilters({ ...filters, userId })}
+        />
       )}
     </div>
   );

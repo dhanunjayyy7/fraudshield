@@ -1,28 +1,27 @@
 import { useEffect, useState } from 'react';
+import { Shield, LayoutDashboard, ListFilter, PlayCircle, Sun, Moon, RotateCcw } from 'lucide-react';
 import { api } from './api.js';
 import Dashboard from './pages/Dashboard.jsx';
 import Transactions from './pages/Transactions.jsx';
 import Simulator from './pages/Simulator.jsx';
 
 const NAV = [
-  { id: 'dashboard', label: 'SOC Dashboard', icon: '◎' },
-  { id: 'transactions', label: 'Activity Feed', icon: '≡' },
-  { id: 'simulator', label: 'Live Simulator', icon: '◆' },
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'transactions', label: 'Activity Feed', icon: ListFilter },
+  { id: 'simulator', label: 'Live Simulator', icon: PlayCircle },
 ];
 
 export default function App() {
   const [page, setPage] = useState('dashboard');
   const [customers, setCustomers] = useState([]);
-  const [userId, setUserId] = useState('');
-  const [aiEnabled, setAiEnabled] = useState(false);
   const [aiConfig, setAiConfig] = useState({ enabled: false, provider: 'rules', model: 'deterministic-rules' });
   const [serverDown, setServerDown] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [toast, setToast] = useState(null);
   const [dataVersion, setDataVersion] = useState(0);
-  const [transactionFilters, setTransactionFilters] = useState({ level: '', status: '' });
+  const [transactionFilters, setTransactionFilters] = useState({ level: '', status: '', flagged: '', userId: '' });
 
-  // Dark mode as default for modern fintech security command center
+  // Light/Dark Theme state
   const [theme, setTheme] = useState(() => {
     return localStorage.getItem('fraudshield-theme') || 'dark';
   });
@@ -40,7 +39,6 @@ export default function App() {
     api
       .health()
       .then((h) => {
-        setAiEnabled(Boolean(h.aiEnabled));
         setAiConfig({
           enabled: Boolean(h.aiEnabled),
           provider: h.provider || 'rules',
@@ -53,7 +51,6 @@ export default function App() {
       .customers()
       .then((list) => {
         setCustomers(list);
-        setUserId(list[0]?.id ?? '');
       })
       .catch(() => setServerDown(true));
   }, []);
@@ -64,7 +61,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const customer = customers.find((c) => c.id === userId);
+  const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true';
 
   const loadDemo = async () => {
     setSeeding(true);
@@ -72,7 +69,7 @@ export default function App() {
       const result = await api.seed();
       setToast({
         type: 'ok',
-        text: `Loaded ${result.inserted} transactions (${result.flagged} flagged, ${result.confirmedFraud} confirmed fraud).`,
+        text: `Loaded ${result.inserted} transactions (${result.flagged} flagged).`,
       });
       setDataVersion((v) => v + 1);
     } catch (err) {
@@ -94,119 +91,81 @@ export default function App() {
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <path d="M9 12l2 2 4-4" />
-            </svg>
+            <Shield size={20} strokeWidth={2.2} />
           </div>
-          <div className="brand-text">
-            <strong>FraudShield</strong>
-            <span>FINTECH SOC · AI COGNITION</span>
-          </div>
-        </div>
-
-        <div className="sidebar-status-banner">
-          <span className="live-dot" />
-          <span>Real-time Transaction Guard</span>
+          <span className="brand-title">FraudShield</span>
         </div>
 
         <nav className="nav" aria-label="Main Navigation">
-          {NAV.map((item) => (
-            <button
-              key={item.id}
-              className={`nav-item ${page === item.id ? 'active' : ''}`}
-              onClick={() => setPage(item.id)}
-              aria-current={page === item.id ? 'page' : undefined}
-            >
-              <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-              <span className="nav-label">{item.label}</span>
-              {item.id === 'transactions' && transactionFilters.status === 'under_review' && (
-                <span className="nav-badge">Filtered</span>
-              )}
-            </button>
-          ))}
+          {NAV.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                className={`nav-item ${page === item.id ? 'active' : ''}`}
+                onClick={() => setPage(item.id)}
+                aria-current={page === item.id ? 'page' : undefined}
+              >
+                <Icon size={18} className="nav-icon" aria-hidden="true" />
+                <span className="nav-label">{item.label}</span>
+                {item.id === 'transactions' && (transactionFilters.status || transactionFilters.flagged) && (
+                  <span className="nav-badge">Filtered</span>
+                )}
+              </button>
+            );
+          })}
         </nav>
-
-        <div className="sidebar-foot">
-          <div className="engine-status-box">
-            <div className="engine-status-header">
-              <span className="engine-label">AI Engine</span>
-              <span className={`ai-pill ${aiConfig.enabled ? 'on' : ''}`}>
-                <i aria-hidden="true" />
-                {aiConfig.enabled
-                  ? (aiConfig.provider === 'anthropic'
-                      ? `Claude (${aiConfig.model})`
-                      : aiConfig.provider === 'gemini'
-                      ? `Gemini (${aiConfig.model})`
-                      : `${aiConfig.model}`)
-                  : 'Rules Fallback'}
-              </span>
-            </div>
-            <p className="engine-note">
-              Scoring is 100% auditable. The LLM synthesizes natural-language analyst briefings.
-            </p>
-          </div>
-        </div>
       </aside>
 
       <div className="main">
         <header className="topbar">
           <div className="topbar-left">
-            <label className="field inline customer-selector-field">
-              <span className="field-label">Active Customer:</span>
-              <div className="select-wrap">
-                <select
-                  value={userId}
-                  onChange={(e) => setUserId(e.target.value)}
-                  disabled={!customers.length}
-                  className="customer-select"
-                >
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.homeCity}) · {c.profile}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </label>
+            <span className="topbar-title">Transaction Monitoring</span>
           </div>
 
           <div className="topbar-right">
+            {isDemoMode && (
+              <button
+                className="btn btn-ghost seed-btn"
+                onClick={loadDemo}
+                disabled={seeding || serverDown}
+                title="Reset database to initial demo state"
+              >
+                <RotateCcw size={14} className={seeding ? 'spinning' : ''} aria-hidden="true" />
+                <span>{seeding ? 'Resetting…' : 'Reset Demo'}</span>
+              </button>
+            )}
+
             <button
               className="btn btn-theme-toggle"
               onClick={toggleTheme}
               title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
               aria-label="Toggle theme"
             >
-              {theme === 'dark' ? '☀️ Light' : '🌙 Dark'}
-            </button>
-
-            <button
-              className="btn btn-ghost seed-btn"
-              onClick={loadDemo}
-              disabled={seeding || serverDown}
-            >
-              <span className={seeding ? 'spinning' : ''} aria-hidden="true">↻</span>
-              <span>{seeding ? 'Seeding Engine…' : 'Reset / Load Demo'}</span>
+              {theme === 'dark' ? (
+                <>
+                  <Sun size={15} aria-hidden="true" />
+                  <span>Light</span>
+                </>
+              ) : (
+                <>
+                  <Moon size={15} aria-hidden="true" />
+                  <span>Dark</span>
+                </>
+              )}
             </button>
           </div>
         </header>
 
         {serverDown && (
           <div className="banner banner-error">
-            <span className="banner-icon">⚠️</span>
-            <div>
-              <strong>API Disconnected:</strong> Cannot reach backend server. Ensure it is started with{' '}
-              <code>npm run dev</code> inside <code>/server</code> (Port 5000).
-            </div>
+            <strong>Server unreachable:</strong> Could not connect to API on port 5000. Start it with <code>npm run dev</code> inside <code>/server</code>.
           </div>
         )}
 
-        <main className="content" key={`${page}-${userId}-${dataVersion}`}>
+        <main className="content" key={`${page}-${dataVersion}`}>
           {page === 'dashboard' && (
             <Dashboard
-              userId={userId}
-              customerName={customer?.name ?? ''}
               onNavigate={navigateTo}
               onLoadDemo={loadDemo}
               aiConfig={aiConfig}
@@ -214,7 +173,7 @@ export default function App() {
           )}
           {page === 'transactions' && (
             <Transactions
-              userId={userId}
+              customers={customers}
               initialFilters={transactionFilters}
               onFilterChange={setTransactionFilters}
               aiConfig={aiConfig}
@@ -222,8 +181,7 @@ export default function App() {
           )}
           {page === 'simulator' && (
             <Simulator
-              userId={userId}
-              customerName={customer?.name ?? 'this customer'}
+              customers={customers}
               onNavigate={navigateTo}
               aiConfig={aiConfig}
             />
@@ -233,7 +191,6 @@ export default function App() {
 
       {toast && (
         <div className={`toast toast-${toast.type}`} role="status">
-          <span className="toast-icon">{toast.type === 'ok' ? '✓' : '✕'}</span>
           <span>{toast.text}</span>
         </div>
       )}

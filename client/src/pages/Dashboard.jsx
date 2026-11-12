@@ -1,4 +1,5 @@
 import { useEffect, useState, useId } from 'react';
+import { CreditCard, AlertTriangle, Clock, Target, RotateCcw, Sparkles } from 'lucide-react';
 import { api } from '../api.js';
 import { formatCompactINR, formatDay, formatINR, LEVEL_LABEL } from '../format.js';
 import { EmptyState, SkeletonDashboard, StatCard } from '../components/common.jsx';
@@ -10,23 +11,21 @@ function TimelineChart({ points }) {
   const chartId = useId();
 
   if (!points || points.length === 0) {
-    return <p className="muted">No activity data for the selected period.</p>;
+    return <p className="muted">No transaction data available for the last 14 days.</p>;
   }
 
   const maxVal = Math.max(1, ...points.map((p) => p.transactions));
-  // Round up max for nice grid ceiling
   const yCeil = Math.ceil(maxVal * 1.15);
-  const width = 640;
-  const height = 190;
-  const padBottom = 24;
-  const padTop = 16;
+  const width = 800;
+  const height = 220;
+  const padBottom = 26;
+  const padTop = 18;
   const plotHeight = height - padBottom - padTop;
   const step = width / Math.max(1, points.length - 1);
 
   const x = (i) => i * step;
   const y = (v) => height - padBottom - (v / yCeil) * plotHeight;
 
-  // Build smooth or crisp polyline coords
   const volCoords = points.map((p, i) => [x(i), y(p.transactions)]);
   const flagCoords = points.map((p, i) => [x(i), y(p.flagged)]);
 
@@ -47,19 +46,19 @@ function TimelineChart({ points }) {
   };
 
   return (
-    <div className="timeline-container">
+    <div className="timeline-container hero-chart">
       <div className="timeline-header">
         <div className="legend">
           <span className="legend-item">
-            <i className="swatch swatch-volume" /> Total Transactions
+            <i className="swatch swatch-volume" /> All Transactions
           </span>
           <span className="legend-item">
-            <i className="swatch swatch-flag" /> Anomaly Flags
+            <i className="swatch swatch-flag" /> Flagged for Review
           </span>
         </div>
         {activePoint && (
           <div className="timeline-tooltip-badge">
-            <strong>{formatDay(activePoint.date)}:</strong> {activePoint.transactions} txs ·{' '}
+            <strong>{formatDay(activePoint.date)}:</strong> {activePoint.transactions} total ·{' '}
             <span className="text-danger">{activePoint.flagged} flagged</span>
           </div>
         )}
@@ -76,11 +75,11 @@ function TimelineChart({ points }) {
         >
           <defs>
             <linearGradient id={`${chartId}-volGrad`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--brand)" stopOpacity="0.38" />
+              <stop offset="0%" stopColor="var(--brand)" stopOpacity="0.25" />
               <stop offset="100%" stopColor="var(--brand)" stopOpacity="0.0" />
             </linearGradient>
             <linearGradient id={`${chartId}-flagGrad`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--danger)" stopOpacity="0.45" />
+              <stop offset="0%" stopColor="var(--danger)" stopOpacity="0.35" />
               <stop offset="100%" stopColor="var(--danger)" stopOpacity="0.0" />
             </linearGradient>
           </defs>
@@ -137,14 +136,14 @@ function TimelineChart({ points }) {
 
       <div className="timeline-axis">
         <span>{formatDay(points[0].date)}</span>
-        <span className="muted-hint">14-Day Rolling Detection Trend</span>
+        <span className="muted-hint">Daily Activity & Detection Trend</span>
         <span>{formatDay(points[points.length - 1].date)}</span>
       </div>
     </div>
   );
 }
 
-export default function Dashboard({ userId, customerName, onNavigate, onLoadDemo, aiConfig }) {
+export default function Dashboard({ onNavigate, onLoadDemo, aiConfig }) {
   const [summary, setSummary] = useState(null);
   const [briefing, setBriefing] = useState(null);
   const [error, setError] = useState('');
@@ -155,7 +154,8 @@ export default function Dashboard({ userId, customerName, onNavigate, onLoadDemo
     let cancelled = false;
     setLoading(true);
     setError('');
-    Promise.all([api.summary(userId), api.briefing(userId)])
+    // Load summary and briefing for ALL customers combined
+    Promise.all([api.summary(''), api.briefing('')])
       .then(([s, b]) => {
         if (cancelled) return;
         setSummary(s);
@@ -166,12 +166,12 @@ export default function Dashboard({ userId, customerName, onNavigate, onLoadDemo
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, []);
 
   const refreshBriefing = async () => {
     setRefreshingBriefing(true);
     try {
-      const b = await api.briefing(userId);
+      const b = await api.briefing('');
       setBriefing(b);
     } catch {
       // Keep previous briefing on error
@@ -181,20 +181,20 @@ export default function Dashboard({ userId, customerName, onNavigate, onLoadDemo
   };
 
   if (loading) return <SkeletonDashboard />;
-  if (error) return <EmptyState title="Could not load the dashboard">{error}</EmptyState>;
+  if (error) return <EmptyState title="Unable to load dashboard">{error}</EmptyState>;
 
   const t = summary?.totals || {};
   if (!t.transactions || t.transactions === 0) {
     return (
       <EmptyState
-        title="No transactions yet"
+        title="No transactions recorded"
         action={
           <button className="btn btn-primary" onClick={onLoadDemo}>
-            Initialize Realistic Demo Data
+            Load Sample Data
           </button>
         }
       >
-        Load the verified sample dataset to inspect multi-factor anomaly scoring, the review queue, and AI briefings.
+        Start by loading realistic sample data to see anomaly detection, review queues, and summaries in action.
       </EmptyState>
     );
   }
@@ -202,131 +202,124 @@ export default function Dashboard({ userId, customerName, onNavigate, onLoadDemo
   const maxLevel = Math.max(1, ...LEVELS.map((l) => summary.byLevel[l] || 0));
   const maxSignal = Math.max(1, ...(summary.topSignals || []).map((s) => s.count));
 
+  // Determine quiet AI attribution line
+  const aiStatusLine = briefing?.source === 'llm'
+    ? (aiConfig?.provider === 'anthropic'
+        ? `Generated by Claude (${aiConfig.model})`
+        : aiConfig?.provider === 'gemini'
+        ? `Generated by Gemini (${aiConfig.model})`
+        : `Generated by ${aiConfig?.model || 'AI'}`)
+    : 'Rule-based summary';
+
   return (
     <div className="page">
       <header className="page-header">
-        <div className="page-title-group">
-          <div className="soc-live-pill">
-            <span className="live-pulse" />
-            <span className="soc-title">SOC LIVE MONITOR</span>
-            <span className="soc-sep">/</span>
-            <span className="soc-engine">90-Day Behavioral Engine</span>
-          </div>
-          <h1>{customerName}</h1>
+        <div>
+          <h1>Overview</h1>
           <p className="page-subtitle">
-            Personalized anomaly scoring comparing real-time spend vectors to this profile's 90-day baseline.
+            Monitoring payments across all accounts against individual 90-day spending habits.
           </p>
         </div>
       </header>
 
-      {/* Primary KPI Row - All interactive with direct navigation */}
-      <section className="stats" aria-label="Key risk metrics">
+      {/* KPI Cards: Big numbers, clean actions */}
+      <section className="stats" aria-label="Key metrics">
         <StatCard
-          label="Total Scored"
+          label="Total Monitored"
           value={t.transactions.toLocaleString('en-IN')}
-          hint={`${formatCompactINR(t.volume)} total transaction volume`}
+          hint={`${formatCompactINR(t.volume)} total volume`}
           tone="neutral"
-          icon="💳"
+          icon={CreditCard}
           onClick={() => onNavigate && onNavigate('transactions', {})}
-          actionLabel="View all transactions"
+          actionLabel="View all"
         />
         <StatCard
-          label="Flagged Anomalies"
+          label="Flagged"
           value={t.flagged.toLocaleString('en-IN')}
-          hint={`${t.flaggedRate}% anomaly detection rate`}
+          hint={`${t.flaggedRate}% flag rate`}
           tone="warn"
-          icon="⚠️"
-          onClick={() => onNavigate && onNavigate('transactions', { level: 'high' })}
-          actionLabel="View high-risk flags"
+          icon={AlertTriangle}
+          onClick={() => onNavigate && onNavigate('transactions', { flagged: 'true', level: '', status: '' })}
+          actionLabel="View flagged"
         />
         <StatCard
           label="Awaiting Review"
           value={t.pendingReview}
-          hint={t.pendingReview > 0 ? 'Urgent analyst triage required' : 'Review queue clear'}
+          hint={t.pendingReview > 0 ? 'Pending analyst check' : 'Queue clear'}
           tone={t.pendingReview ? 'danger' : 'ok'}
-          icon="🚨"
-          onClick={() => onNavigate && onNavigate('transactions', { status: 'under_review' })}
-          actionLabel="Open analyst queue"
+          icon={Clock}
+          onClick={() => onNavigate && onNavigate('transactions', { status: 'under_review', level: '', flagged: '' })}
+          actionLabel="Open queue"
         />
         <StatCard
-          label="Detection Precision"
+          label="Precision"
           value={t.precision === null ? '–' : `${t.precision}%`}
           hint={
             t.precision === null
-              ? 'Triage flags to calculate precision'
+              ? 'Review flags to measure'
               : `${t.confirmedFraud} confirmed fraud, ${t.legitimate} false alarms`
           }
           tone="ok"
-          icon="🎯"
-          onClick={() => onNavigate && onNavigate('transactions', { status: 'confirmed_fraud' })}
-          actionLabel="View confirmed fraud"
+          icon={Target}
+          onClick={() => onNavigate && onNavigate('transactions', { status: 'confirmed_fraud', level: '', flagged: '' })}
+          actionLabel="View confirmed"
         />
       </section>
 
-      {/* Main Grid: AI Intelligence Briefing & Risk Distribution */}
+      {/* Hero Section: 14-Day Activity & Detection Trend Chart */}
+      <section className="card card-hero">
+        <div className="card-head">
+          <div>
+            <h2>14-Day Detection Trend</h2>
+            <span className="sub">Flagged anomalies compared with daily transaction volume</span>
+          </div>
+        </div>
+        <TimelineChart points={summary.timeline} />
+      </section>
+
+      {/* Two-column layout: AI Briefing and Risk Distribution */}
       <section className="grid-2">
         {/* Executive AI Briefing */}
         <div className="card briefing-card">
           <div className="card-head">
             <div className="ai-briefing-title">
-              <span className="ai-spark-icon" aria-hidden="true">✨</span>
-              <div>
-                <h2>AI Executive Risk Briefing</h2>
-                <span className="ai-briefing-meta">Continuous telemetry synthesis</span>
-              </div>
+              <Sparkles size={18} className="text-brand" aria-hidden="true" />
+              <h2>AI Risk Briefing</h2>
             </div>
-            <div className="card-head-actions">
-              <span className={`source-tag source-${briefing?.source || 'rules'}`}>
-                {briefing?.source === 'llm'
-                  ? (aiConfig?.provider === 'anthropic'
-                      ? `Claude (${aiConfig.model})`
-                      : aiConfig?.provider === 'gemini'
-                      ? `Gemini (${aiConfig.model})`
-                      : `LLM (${aiConfig?.model || 'AI'})`)
-                  : 'Deterministic Rule Engine'}
-              </span>
-              <button
-                className="btn-icon"
-                title="Regenerate intelligence briefing"
-                aria-label="Refresh briefing"
-                onClick={refreshBriefing}
-                disabled={refreshingBriefing}
-              >
-                <span className={refreshingBriefing ? 'spinning' : ''}>↻</span>
-              </button>
-            </div>
+            <button
+              className="btn-icon"
+              title="Refresh briefing"
+              aria-label="Refresh briefing"
+              onClick={refreshBriefing}
+              disabled={refreshingBriefing}
+            >
+              <RotateCcw size={14} className={refreshingBriefing ? 'spinning' : ''} />
+            </button>
           </div>
 
           <div className="briefing-body">
             {briefing?.text ? (
-              briefing.text.split('\n').filter(Boolean).map((line, i) => {
-                const cleaned = line.replace(/^-\s*/, '');
-                const icons = ['📊', '🚨', '🛡️'];
-                return (
-                  <div key={i} className="briefing-item">
-                    <span className="briefing-icon" aria-hidden="true">{icons[i % icons.length]}</span>
-                    <p>{cleaned}</p>
-                  </div>
-                );
-              })
+              briefing.text.split('\n').filter(Boolean).map((line, i) => (
+                <div key={i} className="briefing-row">
+                  <span className="bullet-dot" />
+                  <p>{line.replace(/^-\s*/, '')}</p>
+                </div>
+              ))
             ) : (
               <p className="muted">No briefing generated yet.</p>
             )}
           </div>
 
-          <div className="card-footer">
-            <span className="timestamp">
-              Synthesized at {new Date(briefing?.generatedAt || Date.now()).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' })} IST
-            </span>
-            <span className="audit-note">Auditable & Non-Hallucinatory</span>
+          <div className="briefing-quiet-footer">
+            <span>{aiStatusLine}</span>
           </div>
         </div>
 
-        {/* Risk Distribution Breakdown */}
+        {/* Severity Distribution */}
         <div className="card">
           <div className="card-head">
-            <h2>Severity Distribution</h2>
-            <span className="sub">{t.transactions} transactions classified</span>
+            <h2>Risk Distribution</h2>
+            <span className="sub">{t.transactions} transactions</span>
           </div>
           <ul className="bars" aria-label="Risk severity distribution">
             {LEVELS.map((level) => {
@@ -351,29 +344,18 @@ export default function Dashboard({ userId, customerName, onNavigate, onLoadDemo
               );
             })}
           </ul>
-          <div className="card-footer">
-            <span className="fine">Threshold: Score ≥ 40 triggers mandatory SOC review.</span>
-          </div>
         </div>
       </section>
 
-      {/* Secondary Grid: 14-Day Timeline & Most Common Fraud Signals */}
+      {/* Two-column layout: Dominant Signals & Capital Ledger */}
       <section className="grid-2">
         <div className="card">
           <div className="card-head">
-            <h2>14-Day Threat Telemetry</h2>
-            <span className="sub">Flag velocity vs. total volume</span>
-          </div>
-          <TimelineChart points={summary.timeline} />
-        </div>
-
-        <div className="card">
-          <div className="card-head">
-            <h2>Dominant Anomaly Signals</h2>
-            <span className="sub">Top explainable rules triggered</span>
+            <h2>Common Fraud Signals</h2>
+            <span className="sub">Most frequent patterns among flagged transactions</span>
           </div>
           {(!summary.topSignals || summary.topSignals.length === 0) ? (
-            <p className="muted">No fraud signals recorded in this dataset.</p>
+            <p className="muted">No signals recorded yet.</p>
           ) : (
             <ul className="bars" aria-label="Top fraud signals">
               {summary.topSignals.map((s, idx) => (
@@ -381,7 +363,6 @@ export default function Dashboard({ userId, customerName, onNavigate, onLoadDemo
                   <span className="signal-rank">#{idx + 1}</span>
                   <div className="bar-label-group wide">
                     <span className="signal-name">{s.label}</span>
-                    <span className="signal-code">{s.code}</span>
                   </div>
                   <div className="bar-track">
                     <div
@@ -391,44 +372,31 @@ export default function Dashboard({ userId, customerName, onNavigate, onLoadDemo
                   </div>
                   <div className="bar-val-group">
                     <strong className="bar-value">{s.count}</strong>
-                    <span className="signal-points">+{s.points} pts</span>
                   </div>
                 </li>
               ))}
             </ul>
           )}
-          <div className="card-footer">
-            <span className="fine">Deterministic signals protect against AI black-box audit failure.</span>
-          </div>
         </div>
-      </section>
 
-      {/* Financial Exposure Ledger */}
-      <section className="card exposure-card">
-        <div className="card-head">
-          <div>
-            <h2>Capital Risk Exposure & Recovery</h2>
-            <span className="sub">Real-time monetary breakdown across this customer</span>
+        <div className="card">
+          <div className="card-head">
+            <h2>Amount at Risk</h2>
+            <span className="sub">Financial exposure across flagged payments</span>
           </div>
-          <span className="exposure-badge">Verified INR Ledger</span>
-        </div>
-        <div className="exposure-grid">
-          <div className="exposure-item exposure-flagged">
-            <span className="exposure-label">Total Flagged Volume</span>
-            <strong className="exposure-value">{formatINR(t.flaggedVolume)}</strong>
-            <span className="exposure-hint">Held or escalated for verification</span>
-          </div>
-          <div className="exposure-divider" />
-          <div className="exposure-item exposure-confirmed">
-            <span className="exposure-label">Confirmed Fraud Prevented</span>
-            <strong className="exposure-value">{formatINR(t.confirmedVolume ?? 0)}</strong>
-            <span className="exposure-hint">Direct capital loss prevented</span>
-          </div>
-          <div className="exposure-divider" />
-          <div className="exposure-item exposure-cleared">
-            <span className="exposure-label">Normal Cleared Spend</span>
-            <strong className="exposure-value">{formatINR((t.volume || 0) - (t.flaggedVolume || 0))}</strong>
-            <span className="exposure-hint">Frictionless customer approvals</span>
+          <div className="exposure-stack">
+            <div className="exposure-row">
+              <span className="exposure-label">Flagged for verification</span>
+              <strong className="exposure-val-warn">{formatINR(t.flaggedVolume)}</strong>
+            </div>
+            <div className="exposure-row">
+              <span className="exposure-label">Confirmed fraud prevented</span>
+              <strong className="exposure-val-danger">{formatINR(t.confirmedVolume ?? 0)}</strong>
+            </div>
+            <div className="exposure-row">
+              <span className="exposure-label">Cleared normal spending</span>
+              <strong className="exposure-val-ok">{formatINR((t.volume || 0) - (t.flaggedVolume || 0))}</strong>
+            </div>
           </div>
         </div>
       </section>

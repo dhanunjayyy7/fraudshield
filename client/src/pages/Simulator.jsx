@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { Zap, RotateCcw, Sparkles, ArrowRight } from 'lucide-react';
 import { api } from '../api.js';
-import { CATEGORY_LABEL, LEVEL_LABEL, formatINR } from '../format.js';
+import { CATEGORY_LABEL, formatINR } from '../format.js';
 import { RiskBadge, ScoreRing } from '../components/common.jsx';
 
 const CATEGORIES = [
@@ -13,25 +14,25 @@ const SCENARIOS = [
   {
     id: 'grocery',
     name: 'Everyday grocery run',
-    hint: 'Routine amount & domestic vendor. Should clear baseline without flags.',
+    hint: 'Normal amount at a regular store. Should clear without any flag.',
     values: { merchant: 'BigBasket', category: 'groceries', amount: 640, channel: 'online', city: 'Hyderabad', country: 'IN', when: 'now' },
   },
   {
     id: 'crypto',
     name: '3 AM crypto purchase',
-    hint: 'Critical hour (02:40 IST) combined with inherently risky crypto category.',
+    hint: 'Middle of the night plus a high-risk category.',
     values: { merchant: 'CoinSwitch', category: 'crypto', amount: 45000, channel: 'online', city: 'Hyderabad', country: 'IN', when: 'night' },
   },
   {
     id: 'abroad',
     name: 'Card used abroad',
-    hint: 'Impossible cross-border swipe (Dubai) shortly after domestic activity.',
+    hint: 'Dubai purchase minutes after domestic activity.',
     values: { merchant: 'Duty Free Dubai', category: 'shopping', amount: 18500, channel: 'pos', city: 'Dubai', country: 'AE', when: 'now' },
   },
   {
     id: 'wire',
     name: 'Round-figure wire',
-    hint: 'High-value round wire (₹90,000) to an unverified beneficiary (mule vector).',
+    hint: 'Large round wire transfer (₹90,000) to a new recipient.',
     values: { merchant: 'Unverified Payee', category: 'wire_transfer', amount: 90000, channel: 'transfer', city: 'Hyderabad', country: 'IN', when: 'now' },
   },
 ];
@@ -48,23 +49,26 @@ const nightTimestamp = () => {
   return toLocalInput(d);
 };
 
-const INITIAL_FORM = {
-  merchant: '',
-  category: 'shopping',
-  amount: '',
-  channel: 'online',
-  city: '',
-  country: 'IN',
-  timestamp: '',
-};
+export default function Simulator({ customers = [], onNavigate, aiConfig }) {
+  const defaultUser = customers[0]?.id || 'CUST-1001';
 
-export default function Simulator({ userId, customerName, onNavigate, aiConfig }) {
-  const [form, setForm] = useState(INITIAL_FORM);
+  const [form, setForm] = useState({
+    userId: defaultUser,
+    merchant: '',
+    category: 'shopping',
+    amount: '',
+    channel: 'online',
+    city: '',
+    country: 'IN',
+    timestamp: '',
+  });
   const [activeScenarioId, setActiveScenarioId] = useState(null);
   const [result, setResult] = useState(null);
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const selectedCustomer = customers.find((c) => c.id === form.userId) || customers[0];
 
   const update = (key) => (e) => {
     setActiveScenarioId(null);
@@ -74,18 +78,29 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
   const applyScenario = (s) => {
     const { when, ...values } = s.values;
     setActiveScenarioId(s.id);
-    setForm({
+    setForm((prev) => ({
+      ...prev,
       ...values,
       amount: String(values.amount),
+      city: values.city || selectedCustomer?.homeCity || 'Hyderabad',
       timestamp: when === 'night' ? nightTimestamp() : '',
-    });
+    }));
     setErrors({});
     setSubmitError('');
     setResult(null);
   };
 
   const resetForm = () => {
-    setForm(INITIAL_FORM);
+    setForm({
+      userId: defaultUser,
+      merchant: '',
+      category: 'shopping',
+      amount: '',
+      channel: 'online',
+      city: '',
+      country: 'IN',
+      timestamp: '',
+    });
     setActiveScenarioId(null);
     setResult(null);
     setErrors({});
@@ -99,13 +114,13 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
     setSubmitError('');
     try {
       const body = {
-        userId,
+        userId: form.userId,
         merchant: form.merchant,
         category: form.category,
         amount: Number(form.amount),
         channel: form.channel,
-        city: form.city,
-        country: form.country,
+        city: form.city || selectedCustomer?.homeCity || '',
+        country: form.country || 'IN',
       };
       if (form.timestamp) body.timestamp = new Date(form.timestamp).toISOString();
       const data = await api.scoreTransaction(body);
@@ -118,14 +133,21 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
     }
   };
 
+  const aiLabel = result?.transaction?.explanationSource === 'llm'
+    ? (aiConfig?.provider === 'anthropic'
+        ? `Claude (${aiConfig.model})`
+        : aiConfig?.provider === 'gemini'
+        ? `Gemini (${aiConfig.model})`
+        : `AI (${aiConfig?.model || 'LLM'})`)
+    : 'Rule-based';
+
   return (
     <div className="page">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Real-Time Threat Simulation</p>
-          <h1>Interactive Transaction Scoring</h1>
-          <p className="muted">
-            Test arbitrary transaction vectors against <strong>{customerName}</strong>'s 90-day baseline to observe real-time risk classification and signal decomposition.
+          <h1>Transaction Simulator</h1>
+          <p className="page-subtitle">
+            Score test transactions against a selected customer's historical 90-day baseline to see how the engine evaluates them.
           </p>
         </div>
       </header>
@@ -141,7 +163,7 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
           >
             <div className="scenario-title-row">
               <strong>{s.name}</strong>
-              {activeScenarioId === s.id && <span className="scenario-badge">Active</span>}
+              {activeScenarioId === s.id && <span className="scenario-badge">Selected</span>}
             </div>
             <span>{s.hint}</span>
           </button>
@@ -152,24 +174,37 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
         {/* Form Card */}
         <form className="card form" onSubmit={submit} noValidate>
           <div className="card-head">
-            <h2>Transaction Parameters</h2>
+            <h2>Transaction Details</h2>
             <button
               type="button"
               className="btn btn-ghost btn-sm"
               onClick={resetForm}
-              title="Reset fields to empty"
+              title="Clear all fields"
             >
-              Reset Form
+              <RotateCcw size={13} />
+              Reset
             </button>
           </div>
 
           <div className="form-grid">
+            {/* Customer Picker */}
+            <label className="field full">
+              <span>Customer Account</span>
+              <select value={form.userId} onChange={update('userId')}>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {c.profile} ({c.homeCity})
+                  </option>
+                ))}
+              </select>
+            </label>
+
             <label className="field">
               <span>Merchant Name</span>
               <input
                 value={form.merchant}
                 onChange={update('merchant')}
-                placeholder="e.g. Swiggy, Apple Store, CoinDCX"
+                placeholder="e.g. Swiggy, Apple Store"
                 maxLength={80}
                 required
               />
@@ -184,7 +219,7 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
                 step="0.01"
                 value={form.amount}
                 onChange={update('amount')}
-                placeholder="e.g. 5000"
+                placeholder="e.g. 1500"
                 required
               />
               {errors.amount && <em className="form-error">{errors.amount}</em>}
@@ -200,7 +235,7 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
             </label>
 
             <label className="field">
-              <span>Channel</span>
+              <span>Payment Channel</span>
               <select value={form.channel} onChange={update('channel')}>
                 {CHANNELS.map((c) => (
                   <option key={c} value={c}>{c.toUpperCase()}</option>
@@ -209,17 +244,17 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
             </label>
 
             <label className="field">
-              <span>Terminal City</span>
+              <span>City</span>
               <input
                 value={form.city}
                 onChange={update('city')}
-                placeholder="e.g. Hyderabad, Mumbai, Dubai"
+                placeholder={`e.g. ${selectedCustomer?.homeCity || 'Hyderabad'}`}
                 maxLength={60}
               />
             </label>
 
             <label className="field">
-              <span>Country Code (ISO 2-letter)</span>
+              <span>Country Code</span>
               <input
                 value={form.country}
                 onChange={update('country')}
@@ -230,7 +265,7 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
             </label>
 
             <label className="field full">
-              <span>Transaction Timestamp (Optional: leave blank for Current Time)</span>
+              <span>Date and Time (leave empty for current time)</span>
               <input
                 type="datetime-local"
                 value={form.timestamp}
@@ -247,9 +282,10 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
               type="submit"
               disabled={busy || !form.merchant || !form.amount}
             >
-              {busy ? 'Scoring Vector…' : '⚡ Score Transaction Live'}
+              <Zap size={15} />
+              {busy ? 'Evaluating…' : 'Score Transaction'}
             </button>
-            <span className="fine">Evaluated against customer's prior 90-day history.</span>
+            <span className="fine">Saved to activity feed upon evaluation.</span>
           </div>
         </form>
 
@@ -257,10 +293,9 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
         <aside className="card result" aria-live="polite">
           {!result ? (
             <div className="result-empty">
-              <span className="result-empty-icon" aria-hidden="true">🎯</span>
-              <strong>Awaiting Simulation Payload</strong>
+              <strong>Ready to Score</strong>
               <p className="muted">
-                Choose a preset scenario above or manually fill parameters to see the 0–100 risk score, contributing signals, and AI analyst briefing.
+                Choose a scenario above or enter transaction details to evaluate risk against {selectedCustomer?.name || 'the customer'}'s 90-day baseline.
               </p>
             </div>
           ) : (
@@ -268,29 +303,26 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
               <div className="result-top">
                 <ScoreRing score={result.risk.score} level={result.risk.level} />
                 <div className="result-status-block">
-                  <p className="eyebrow">Engine Classification</p>
+                  <p className="eyebrow">Result</p>
                   <h2 className={`decision decision-${result.risk.level}`}>
-                    {result.risk.flagged ? 'Held for Review' : 'Auto-Approved'}
+                    {result.risk.flagged ? 'Flagged for Review' : 'Approved'}
                   </h2>
                   <div className="result-badges-row">
                     <RiskBadge level={result.risk.level} />
                     <span className="result-amount-tag">{formatINR(result.transaction.amount)}</span>
-                    {result.risk.mlAnomalyScore !== undefined && (
-                      <span className="meta-pill"><strong>ML Anomaly:</strong> {result.risk.mlAnomalyScore}/100</span>
-                    )}
                   </div>
-                  <p className="result-verdict-note">
-                    {result.risk.flagged
-                      ? 'Score exceeded threshold (≥40). Dispatched to analyst triage queue.'
-                      : 'Score within acceptable tolerance. Frictionless settlement permitted.'}
-                  </p>
+                  {result.risk.mlAnomalyScore !== undefined && (
+                    <div style={{ marginTop: '6px' }}>
+                      <span className="meta-pill">ML Anomaly Score: {result.risk.mlAnomalyScore}/100</span>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <h3>Signal Breakdown ({result.risk.reasons.length})</h3>
+              <h3>Triggered Signals ({result.risk.reasons.length})</h3>
               {result.risk.reasons.length === 0 ? (
                 <p className="muted small">
-                  No anomaly flags triggered. Transaction aligns with historical spending distribution.
+                  No risk signals fired. Transaction matches typical spending habits.
                 </p>
               ) : (
                 <ul className="reasons-list">
@@ -310,17 +342,11 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
                 <div className="explain">
                   <div className="explain-head">
                     <div className="explain-title-row">
-                      <span className="sparkle-icon" aria-hidden="true">✨</span>
-                      <strong>AI Cognitive Analyst Note</strong>
+                      <Sparkles size={16} className="text-brand" aria-hidden="true" />
+                      <strong>Analyst Note</strong>
                     </div>
                     <span className={`source-tag source-${result.transaction.explanationSource || 'rules'}`}>
-                      {result.transaction.explanationSource === 'llm'
-                        ? (aiConfig?.provider === 'anthropic'
-                            ? `Claude (${aiConfig.model})`
-                            : aiConfig?.provider === 'gemini'
-                            ? `Gemini (${aiConfig.model})`
-                            : `LLM (${aiConfig?.model || 'AI'})`)
-                        : 'Rule Heuristics'}
+                      {aiLabel}
                     </span>
                   </div>
                   <p className="explain-text">{result.transaction.aiExplanation}</p>
@@ -333,7 +359,7 @@ export default function Simulator({ userId, customerName, onNavigate, aiConfig }
                   className="btn btn-ghost btn-sm"
                   onClick={() => onNavigate && onNavigate('transactions', {})}
                 >
-                  Inspect in Activity Feed →
+                  View in Activity Feed <ArrowRight size={14} />
                 </button>
               </div>
             </div>

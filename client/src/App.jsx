@@ -5,9 +5,9 @@ import Transactions from './pages/Transactions.jsx';
 import Simulator from './pages/Simulator.jsx';
 
 const NAV = [
-  { id: 'dashboard', label: 'Dashboard', icon: '◎' },
-  { id: 'transactions', label: 'Transactions', icon: '≡' },
-  { id: 'simulator', label: 'Simulator', icon: '◆' },
+  { id: 'dashboard', label: 'SOC Dashboard', icon: '◎' },
+  { id: 'transactions', label: 'Activity Feed', icon: '≡' },
+  { id: 'simulator', label: 'Live Simulator', icon: '◆' },
 ];
 
 export default function App() {
@@ -19,12 +19,28 @@ export default function App() {
   const [seeding, setSeeding] = useState(false);
   const [toast, setToast] = useState(null);
   const [dataVersion, setDataVersion] = useState(0);
+  const [transactionFilters, setTransactionFilters] = useState({ level: '', status: '' });
+
+  // Dark mode as default for modern fintech security command center
+  const [theme, setTheme] = useState(() => {
+    return localStorage.getItem('fraudshield-theme') || 'dark';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('fraudshield-theme', theme);
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((t) => (t === 'dark' ? 'light' : 'dark'));
+  };
 
   useEffect(() => {
     api
       .health()
       .then((h) => setAiEnabled(h.aiEnabled))
       .catch(() => setServerDown(true));
+
     api
       .customers()
       .then((list) => {
@@ -46,7 +62,10 @@ export default function App() {
     setSeeding(true);
     try {
       const result = await api.seed();
-      setToast({ type: 'ok', text: `Loaded ${result.inserted} transactions (${result.flagged} flagged).` });
+      setToast({
+        type: 'ok',
+        text: `Loaded ${result.inserted} transactions (${result.flagged} flagged, ${result.confirmedFraud} confirmed fraud).`,
+      });
       setDataVersion((v) => v + 1);
     } catch (err) {
       setToast({ type: 'error', text: err.message });
@@ -55,18 +74,35 @@ export default function App() {
     }
   };
 
+  const navigateTo = (targetPage, filters = {}) => {
+    if (filters && Object.keys(filters).length > 0) {
+      setTransactionFilters((prev) => ({ ...prev, ...filters }));
+    }
+    setPage(targetPage);
+  };
+
   return (
     <div className="shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">FS</span>
-          <div>
+          <div className="brand-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <path d="M9 12l2 2 4-4" />
+            </svg>
+          </div>
+          <div className="brand-text">
             <strong>FraudShield</strong>
-            <span>AI risk monitoring</span>
+            <span>FINTECH SOC · AI COGNITION</span>
           </div>
         </div>
 
-        <nav className="nav" aria-label="Main">
+        <div className="sidebar-status-banner">
+          <span className="live-dot" />
+          <span>Real-time Transaction Guard</span>
+        </div>
+
+        <nav className="nav" aria-label="Main Navigation">
           {NAV.map((item) => (
             <button
               key={item.id}
@@ -75,51 +111,113 @@ export default function App() {
               aria-current={page === item.id ? 'page' : undefined}
             >
               <span className="nav-icon" aria-hidden="true">{item.icon}</span>
-              {item.label}
+              <span className="nav-label">{item.label}</span>
+              {item.id === 'transactions' && transactionFilters.status === 'under_review' && (
+                <span className="nav-badge">Filtered</span>
+              )}
             </button>
           ))}
         </nav>
 
         <div className="sidebar-foot">
-          <span className={`ai-pill ${aiEnabled ? 'on' : ''}`}>
-            <i aria-hidden="true" />
-            {aiEnabled ? 'LLM explanations on' : 'Rules-only mode'}
-          </span>
-          <p>Scoring is explainable by design. The LLM only writes the analyst notes.</p>
+          <div className="engine-status-box">
+            <div className="engine-status-header">
+              <span className="engine-label">AI Engine</span>
+              <span className={`ai-pill ${aiEnabled ? 'on' : ''}`}>
+                <i aria-hidden="true" />
+                {aiEnabled ? 'Claude 3.5 Active' : 'Rules Fallback'}
+              </span>
+            </div>
+            <p className="engine-note">
+              Scoring is 100% auditable. The LLM synthesizes natural-language analyst briefings.
+            </p>
+          </div>
         </div>
       </aside>
 
       <div className="main">
         <header className="topbar">
-          <label className="field inline">
-            <span>Customer</span>
-            <select value={userId} onChange={(e) => setUserId(e.target.value)} disabled={!customers.length}>
-              {customers.map((c) => (
-                <option key={c.id} value={c.id}>{c.name} · {c.profile}</option>
-              ))}
-            </select>
-          </label>
-          <button className="btn btn-ghost" onClick={loadDemo} disabled={seeding || serverDown}>
-            {seeding ? 'Loading demo…' : 'Load demo data'}
-          </button>
+          <div className="topbar-left">
+            <label className="field inline customer-selector-field">
+              <span className="field-label">Active Customer:</span>
+              <div className="select-wrap">
+                <select
+                  value={userId}
+                  onChange={(e) => setUserId(e.target.value)}
+                  disabled={!customers.length}
+                  className="customer-select"
+                >
+                  {customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.homeCity}) · {c.profile}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </label>
+          </div>
+
+          <div className="topbar-right">
+            <button
+              className="btn btn-theme-toggle"
+              onClick={toggleTheme}
+              title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
+              aria-label="Toggle theme"
+            >
+              {theme === 'dark' ? '☀️ Light' : '🌙 Dark'}
+            </button>
+
+            <button
+              className="btn btn-ghost seed-btn"
+              onClick={loadDemo}
+              disabled={seeding || serverDown}
+            >
+              <span className={seeding ? 'spinning' : ''} aria-hidden="true">↻</span>
+              <span>{seeding ? 'Seeding Engine…' : 'Reset / Load Demo'}</span>
+            </button>
+          </div>
         </header>
 
         {serverDown && (
-          <div className="banner">
-            Cannot reach the API. Start it with <code>npm run dev</code> in the server folder.
+          <div className="banner banner-error">
+            <span className="banner-icon">⚠️</span>
+            <div>
+              <strong>API Disconnected:</strong> Cannot reach backend server. Ensure it is started with{' '}
+              <code>npm run dev</code> inside <code>/server</code> (Port 5000).
+            </div>
           </div>
         )}
 
         <main className="content" key={`${page}-${userId}-${dataVersion}`}>
-          {page === 'dashboard' && <Dashboard userId={userId} customerName={customer?.name ?? ''} />}
-          {page === 'transactions' && <Transactions userId={userId} />}
-          {page === 'simulator' && <Simulator userId={userId} customerName={customer?.name ?? 'this customer'} />}
+          {page === 'dashboard' && (
+            <Dashboard
+              userId={userId}
+              customerName={customer?.name ?? ''}
+              onNavigate={navigateTo}
+              onLoadDemo={loadDemo}
+            />
+          )}
+          {page === 'transactions' && (
+            <Transactions
+              userId={userId}
+              initialFilters={transactionFilters}
+              onFilterChange={setTransactionFilters}
+            />
+          )}
+          {page === 'simulator' && (
+            <Simulator
+              userId={userId}
+              customerName={customer?.name ?? 'this customer'}
+              onNavigate={navigateTo}
+            />
+          )}
         </main>
       </div>
 
       {toast && (
         <div className={`toast toast-${toast.type}`} role="status">
-          {toast.text}
+          <span className="toast-icon">{toast.type === 'ok' ? '✓' : '✕'}</span>
+          <span>{toast.text}</span>
         </div>
       )}
     </div>

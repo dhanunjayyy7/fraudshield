@@ -1,0 +1,25 @@
+{
+  "name": "fraudshield-server",
+  "version": "1.0.0",
+  "description": "FraudShield API: rule-based + statistical fraud scoring with LLM-written explanations",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=18.18"
+  },
+  "scripts": {
+    "dev": "node --watch src/index.js",
+    "start": "node src/index.js",
+    "seed": "node src/seed/run.js",
+    "test": "node --test tests/fraudEngine.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "mongoose": "^8.9.5"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^10.1.2"
+  }
+}

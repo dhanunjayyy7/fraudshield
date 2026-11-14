@@ -9,6 +9,11 @@
 // If a seed fails the request still proceeds; the dashboard just shows zero state until manually
 // seeded. Errors are logged, never silently swallowed.
 
+// Default to the in-memory demo store on Vercel so a MongoDB URI is not required.
+// If MONGODB_URI is configured in the Vercel project, set STORAGE_MODE=mongo to use it.
+process.env.STORAGE_MODE = process.env.STORAGE_MODE || 'memory';
+process.env.NODE_ENV = process.env.NODE_ENV || 'production';
+
 import app from '../server/src/app.js';
 import { connectDB } from '../server/src/config/db.js';
 import Transaction, { isMemoryMode } from '../server/src/models/Transaction.js';

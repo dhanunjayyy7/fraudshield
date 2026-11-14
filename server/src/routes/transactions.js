@@ -5,7 +5,7 @@ import { scoreTransaction } from '../services/fraudEngine.js';
 import { explainTransaction } from '../services/aiExplainer.js';
 import { HttpError, clampInt, parseUserId, validateReview, validateTransaction } from '../utils/validate.js';
 import { asyncHandler } from '../middleware/errorHandler.js';
-import { RISK_LEVELS, STATUSES } from '../config/constants.js';
+import { FLAG_THRESHOLD, RISK_LEVELS, STATUSES } from '../config/constants.js';
 
 const router = Router();
 const HISTORY_DAYS = 90;

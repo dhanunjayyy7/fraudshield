@@ -1,7 +1,7 @@
 # FraudShield: AI-Powered Fraud Detection System
 
 **Course:** AI for Finance, CIA-2  
-**Student:** Dhanunjay  
+**Student:** DHANUNJAY T  
 **USN:** 2102508679  
 **Project:** Option 3, AI-Powered Fraud Detection System  
 

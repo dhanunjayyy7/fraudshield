@@ -1,5 +1,18 @@
+// Transaction model entry point.
+//
+// Routes and services import from here and never need to care whether the data lives in MongoDB
+// (via Mongoose) or in the process-global in-memory store.
+//
+//   STORAGE_MODE=memory           -> in-memory store (works on Vercel serverless, no DB needed)
+//   STORAGE_MODE=mongo (default)  -> real Mongoose model backed by MongoDB
+//
+// On Vercel the deploy sets STORAGE_MODE=memory, so a demo URL works with zero database setup.
+
 import mongoose from 'mongoose';
 import { CATEGORIES, CHANNELS, RISK_LEVELS, STATUSES } from '../config/constants.js';
+import { TransactionStore } from '../services/memoryStore.js';
+
+const storageMode = (process.env.STORAGE_MODE || 'mongo').toLowerCase();
 
 const reasonSchema = new mongoose.Schema(
   {
@@ -44,4 +57,9 @@ const transactionSchema = new mongoose.Schema(
 transactionSchema.index({ userId: 1, timestamp: -1 });
 transactionSchema.index({ status: 1, riskScore: -1 });
 
-export default mongoose.model('Transaction', transactionSchema);
+const MongooseTransaction =
+  mongoose.models.Transaction || mongoose.model('Transaction', transactionSchema);
+
+export const isMemoryMode = storageMode === 'memory';
+
+export default isMemoryMode ? TransactionStore : MongooseTransaction;

@@ -15,6 +15,14 @@ if (!cached) {
 // 2. Reachable MONGODB_URI -> connects to real database.
 // 3. Fallback -> starts in-memory MongoDB so app runs with zero setup.
 export async function connectDB() {
+  // STORAGE_MODE=memory skips MongoDB entirely and keeps records in a process-global JS store.
+  // This is how the public Vercel demo runs, since mongodb-memory-server cannot run on Vercel's
+  // serverless functions. The models/Transaction.js facade routes reads/writes to that store.
+  if ((process.env.STORAGE_MODE || '').toLowerCase() === 'memory') {
+    console.log('[DATABASE] Storage mode: in-process memory store (serverless demo mode).');
+    return { mode: 'memory', uri: 'memory://fraudshield' };
+  }
+
   mongoose.set('strictQuery', true);
 
   const isProd = process.env.NODE_ENV === 'production';

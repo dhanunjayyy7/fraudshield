@@ -1,4 +1,14 @@
 import mongoose from 'mongoose';
+import dns from 'node:dns';
+
+// On some Windows setups Node's bundled DNS resolver returns ECONNREFUSED on SRV lookups
+// against the system DNS, which breaks `mongodb+srv://` Atlas URIs. Force public resolvers so
+// Atlas connects cleanly from local dev. Harmless in production (Vercel already uses good DNS).
+try {
+  dns.setServers(['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4']);
+} catch {
+  // Non-fatal; the default resolver may still work.
+}
 
 let memoryServer = null;
 
@@ -70,12 +80,15 @@ export async function connectDB() {
   }
 
   try {
-    await mongoose.connect(uri, { serverSelectionTimeoutMS: 2500 });
+    // Atlas over mongodb+srv:// can take several seconds for the SRV + TLS handshake, especially
+    // on the first connection from a cold DNS cache. 15s is generous but still fails fast if the
+    // credentials or network are wrong.
+    await mongoose.connect(uri, { serverSelectionTimeoutMS: 15_000 });
     console.log(`[DATABASE] Connected to external MongoDB at ${mongoose.connection.host}:${mongoose.connection.port}/${mongoose.connection.name}`);
     return { mode: 'external', uri };
   } catch (err) {
     if (!allowMemoryFallback) throw err;
-    console.warn(`[DATABASE] External MongoDB at ${uri} unreachable (${err.message}).`);
+    console.warn(`[DATABASE] External MongoDB unreachable: ${err.message}`);
     return startMemoryServer('external connection failed, using demo fallback');
   }
 }

@@ -2,7 +2,8 @@
 
 **Course:** AI for Finance (CIA-2)  
 **Project:** Option 3 — AI-Powered Fraud Detection System  
-**Student:** Dhanunjay (`2102508679`)
+**Student:** Dhanunjay (`2102508679`)  
+**Live Demo:** [https://fraudshield-umber.vercel.app](https://fraudshield-umber.vercel.app)
 
 ---
 

@@ -51,11 +51,13 @@ function matches(doc, filter) {
       if (docVal !== value) return false;
     } else if (typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)) {
       for (const [op, opVal] of Object.entries(value)) {
-        if (op === '$gte' && !(docVal >= opVal)) return false;
-        if (op === '$gt' && !(docVal > opVal)) return false;
-        if (op === '$lte' && !(docVal <= opVal)) return false;
-        if (op === '$lt' && !(docVal < opVal)) return false;
-        if (op === '$ne' && docVal === opVal) return false;
+        const a = opVal instanceof Date && typeof docVal === 'string' ? new Date(docVal).getTime() : docVal instanceof Date ? docVal.getTime() : docVal;
+        const b = opVal instanceof Date ? opVal.getTime() : opVal;
+        if (op === '$gte' && !(a >= b)) return false;
+        if (op === '$gt' && !(a > b)) return false;
+        if (op === '$lte' && !(a <= b)) return false;
+        if (op === '$lt' && !(a < b)) return false;
+        if (op === '$ne' && a === b) return false;
       }
     } else {
       if (docVal instanceof Date && value instanceof Date) {
